@@ -48,6 +48,25 @@ describe('#config', () => {
     expect(config.get('authentication.timeoutMs')).toBe(2000)
     expect(config.get('authentication.retryCount')).toBe(1)
     expect(config.get('authentication.retryDelayMs')).toBe(100)
+    expect(config.get('entra.issuer')).toBeNull()
+    expect(config.get('entra.audience')).toBeNull()
+    expect(config.get('entra.metadataUrl')).toBeNull()
+    expect(config.get('entra.allowedSigningAlgorithms')).toEqual(['RS256'])
+    expect(config.get('entra.identifierClaim')).toBeNull()
+    expect(config.get('entra.metadataTimeoutMs')).toBe(2000)
+    expect(config.get('userProfileService.baseUrl')).toBeNull()
+    expect(config.get('userProfileService.userRoleEndpointPath')).toBeNull()
+    expect(
+      config.get('userProfileService.roleDefinitionEndpointPath')
+    ).toBeNull()
+    expect(config.get('userProfileService.serviceIdentifier')).toBeNull()
+    expect(config.get('userProfileService.userRoleCacheTtlMs')).toBe(60000)
+    expect(config.get('userProfileService.roleDefinitionCacheTtlMs')).toBe(
+      300000
+    )
+    expect(config.get('userProfileService.timeoutMs')).toBe(2000)
+    expect(config.get('userProfileService.retryCount')).toBe(1)
+    expect(config.get('userProfileService.retryDelayMs')).toBe(100)
   })
 
   test('loads valid deployed-style configuration without a custom AWS endpoint', async () => {
@@ -219,5 +238,89 @@ describe('#config', () => {
     } catch (error) {
       expect(String(error.message)).not.toContain('super-secret')
     }
+  })
+
+  describe('entra and User Profile Service configuration', () => {
+    test('accepts valid Entra and User Profile Service overrides', async () => {
+      process.env.ENTRA_ISSUER = 'https://entra.example.com/tenant-id/v2.0'
+      process.env.ENTRA_AUDIENCE = 'api://reference-data-service'
+      process.env.ENTRA_OIDC_METADATA_URL =
+        'https://entra.example.com/.well-known/openid-configuration'
+      process.env.ENTRA_ALLOWED_SIGNING_ALGORITHMS = 'RS256,ES384'
+      process.env.ENTRA_IDENTIFIER_CLAIM = 'oid'
+      process.env.USER_PROFILE_SERVICE_BASE_URL =
+        'https://user-profile.internal.example'
+      process.env.USER_PROFILE_SERVICE_SERVICE_IDENTIFIER =
+        'reference-data-service'
+
+      const config = await loadConfig()
+
+      expect(config.get('entra.issuer')).toBe(
+        'https://entra.example.com/tenant-id/v2.0'
+      )
+      expect(config.get('entra.audience')).toBe('api://reference-data-service')
+      expect(config.get('entra.metadataUrl')).toBe(
+        'https://entra.example.com/.well-known/openid-configuration'
+      )
+      expect(config.get('entra.allowedSigningAlgorithms')).toEqual([
+        'RS256',
+        'ES384'
+      ])
+      expect(config.get('entra.identifierClaim')).toBe('oid')
+      expect(config.get('userProfileService.baseUrl')).toBe(
+        'https://user-profile.internal.example'
+      )
+      expect(config.get('userProfileService.serviceIdentifier')).toBe(
+        'reference-data-service'
+      )
+    })
+
+    test('rejects an invalid Entra issuer URL', async () => {
+      process.env.ENTRA_ISSUER = 'not-a-url'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an empty Entra audience', async () => {
+      process.env.ENTRA_AUDIENCE = '   '
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an invalid Entra OIDC metadata URL', async () => {
+      process.env.ENTRA_OIDC_METADATA_URL = 'not-a-url'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an unapproved Entra signing algorithm', async () => {
+      process.env.ENTRA_ALLOWED_SIGNING_ALGORITHMS = 'HS256'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an invalid User Profile Service base URL', async () => {
+      process.env.USER_PROFILE_SERVICE_BASE_URL = 'not-a-url'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an invalid User Profile Service user-role cache TTL', async () => {
+      process.env.USER_PROFILE_SERVICE_USER_ROLE_CACHE_TTL_MS = '0'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an invalid User Profile Service role-definition cache TTL', async () => {
+      process.env.USER_PROFILE_SERVICE_ROLE_DEFINITION_CACHE_TTL_MS = '-1'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
+
+    test('rejects an invalid User Profile Service timeout', async () => {
+      process.env.USER_PROFILE_SERVICE_TIMEOUT_MS = '0'
+
+      await expect(loadConfig()).rejects.toThrow()
+    })
   })
 })

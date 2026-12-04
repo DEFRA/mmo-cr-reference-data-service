@@ -3,18 +3,22 @@ import convictFormatWithValidator from 'convict-format-with-validator'
 
 import { convictValidateOptionalUrl } from '#/common/helpers/convict/validate-optional-url.js'
 import { convictValidateNonEmptyString } from '#/common/helpers/convict/validate-non-empty-string.js'
+import { convictValidateOptionalNonEmptyString } from '#/common/helpers/convict/validate-optional-non-empty-string.js'
 import { convictValidatePositiveInteger } from '#/common/helpers/convict/validate-positive-integer.js'
 import { convictValidateNonNegativeInteger } from '#/common/helpers/convict/validate-non-negative-integer.js'
 import { convictValidateStrictBoolean } from '#/common/helpers/convict/validate-strict-boolean.js'
 import { convictValidateDatasetList } from '#/common/helpers/convict/validate-dataset-list.js'
+import { convictValidateSigningAlgorithmList } from '#/common/helpers/convict/validate-signing-algorithm-list.js'
 
 convict.addFormats(convictFormatWithValidator)
 convict.addFormat(convictValidateOptionalUrl)
 convict.addFormat(convictValidateNonEmptyString)
+convict.addFormat(convictValidateOptionalNonEmptyString)
 convict.addFormat(convictValidatePositiveInteger)
 convict.addFormat(convictValidateNonNegativeInteger)
 convict.addFormat(convictValidateStrictBoolean)
 convict.addFormat(convictValidateDatasetList)
+convict.addFormat(convictValidateSigningAlgorithmList)
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isTest = process.env.NODE_ENV === 'test'
@@ -232,6 +236,113 @@ export const config = convict({
       format: convictValidateNonNegativeInteger.name,
       default: 100,
       env: 'AUTHENTICATION_SERVICE_RETRY_DELAY_MS'
+    }
+  },
+  // Not yet enforced at runtime (Step 02 of the Entra External ID / User Profile
+  // Service integration): every field is optional so existing environments are
+  // unaffected. Values are format-validated at startup when present, the same as
+  // every other config field. Enforcement (readiness-blocking on invalid/missing
+  // mandatory values) is introduced once token validation is implemented.
+  entra: {
+    issuer: {
+      doc: 'Expected Microsoft Entra External ID token issuer (iss claim). Required before Entra authentication can be enabled.',
+      format: 'optional-url',
+      nullable: true,
+      default: null,
+      env: 'ENTRA_ISSUER'
+    },
+    audience: {
+      doc: 'Expected API audience (aud claim) for Entra access tokens intended for this service.',
+      format: 'optional-non-empty-string',
+      nullable: true,
+      default: null,
+      env: 'ENTRA_AUDIENCE'
+    },
+    metadataUrl: {
+      doc: 'Entra OpenID Connect discovery metadata document location, used to resolve signing keys.',
+      format: 'optional-url',
+      nullable: true,
+      default: null,
+      env: 'ENTRA_OIDC_METADATA_URL'
+    },
+    allowedSigningAlgorithms: {
+      doc: 'Signing algorithms accepted for Entra access tokens. Restricted to approved asymmetric algorithms only.',
+      format: convictValidateSigningAlgorithmList.name,
+      default: ['RS256'],
+      env: 'ENTRA_ALLOWED_SIGNING_ALGORITHMS'
+    },
+    identifierClaim: {
+      doc: "Name of the token claim providing the stable Entra user identifier correlated with the User Profile Service's user record.",
+      format: 'optional-non-empty-string',
+      nullable: true,
+      default: null,
+      env: 'ENTRA_IDENTIFIER_CLAIM'
+    },
+    metadataTimeoutMs: {
+      doc: 'Timeout in milliseconds for retrieving Entra OpenID Connect metadata and signing keys.',
+      format: convictValidatePositiveInteger.name,
+      default: 2000,
+      env: 'ENTRA_METADATA_TIMEOUT_MS'
+    }
+  },
+  userProfileService: {
+    baseUrl: {
+      doc: 'Base URL of the User Profile Service used for user-role and role-definition retrieval.',
+      format: 'optional-url',
+      nullable: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_BASE_URL'
+    },
+    userRoleEndpointPath: {
+      doc: "Path appended to the User Profile Service base URL to retrieve a user's assigned roles, only if it cannot be derived from an existing client.",
+      format: 'optional-non-empty-string',
+      nullable: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_USER_ROLE_ENDPOINT_PATH'
+    },
+    roleDefinitionEndpointPath: {
+      doc: 'Path appended to the User Profile Service base URL to retrieve Reference Data Service role definitions.',
+      format: 'optional-non-empty-string',
+      nullable: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_ROLE_DEFINITION_ENDPOINT_PATH'
+    },
+    serviceIdentifier: {
+      doc: 'Reference Data Service identifier used when requesting role definitions from the User Profile Service.',
+      format: 'optional-non-empty-string',
+      nullable: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_SERVICE_IDENTIFIER'
+    },
+    userRoleCacheTtlMs: {
+      doc: 'Lifetime in milliseconds of a cached User Profile Service user-role lookup result, bounding repeated calls without changing the authorization result beyond this window.',
+      format: convictValidatePositiveInteger.name,
+      default: 60000,
+      env: 'USER_PROFILE_SERVICE_USER_ROLE_CACHE_TTL_MS'
+    },
+    roleDefinitionCacheTtlMs: {
+      doc: 'Lifetime in milliseconds of a cached User Profile Service role-definition lookup result.',
+      format: convictValidatePositiveInteger.name,
+      default: 300000,
+      env: 'USER_PROFILE_SERVICE_ROLE_DEFINITION_CACHE_TTL_MS'
+    },
+    timeoutMs: {
+      doc: 'Timeout in milliseconds for User Profile Service requests.',
+      format: convictValidatePositiveInteger.name,
+      default: 2000,
+      env: 'USER_PROFILE_SERVICE_TIMEOUT_MS'
+    },
+    retryCount: {
+      doc: 'Number of bounded retries for approved transient User Profile Service failures.',
+      format: convictValidateNonNegativeInteger.name,
+      default: 1,
+      env: 'USER_PROFILE_SERVICE_RETRY_COUNT'
+    },
+    retryDelayMs: {
+      doc: 'Delay in milliseconds between bounded User Profile Service retries.',
+      format: convictValidateNonNegativeInteger.name,
+      default: 100,
+      env: 'USER_PROFILE_SERVICE_RETRY_DELAY_MS'
     }
   }
 })

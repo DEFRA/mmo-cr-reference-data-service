@@ -45,22 +45,22 @@ Read-only inspection; no production code was changed in this step.
 
 All routes are registered in `src/plugins/router.js`.
 
-| Method | Path | Handler module | Current protection | Dataset capability |
-| --- | --- | --- | --- | --- |
-| GET | `/health` | `src/routes/health.js` | None (liveness only) | n/a |
-| GET | `/health/ready` | `src/routes/readiness.js` | None (503 when not ready) | n/a |
-| GET | `/health/dependencies` | `src/routes/dependency-status.js` | None (diagnostic only; no raw dependency errors/URLs exposed) | n/a |
-| GET | `/openapi.json` | `src/routes/openapi.js` | None (published static doc) | n/a |
-| GET | `/openapi.yaml` | `src/routes/openapi.js` | None (published static doc) | n/a |
-| GET | `/api/v1/reference-data/manifest` | `manifest-controller.js` | `requireReadAccess` | n/a |
-| GET | `/api/v1/reference-data/vessels`(`/{id}`) | `vessels.js` → `collection-route-controller.js` | `requireReadAccess` | queryable, uploadable |
-| GET | `/api/v1/reference-data/gears`(`/{id}`) | `gears.js` → `collection-route-controller.js` | `requireReadAccess` | queryable, uploadable |
-| GET | `/api/v1/reference-data/ports`(`/{id}`) | `ports.js` → `collection-route-controller.js` | `requireReadAccess` | queryable, uploadable |
-| GET | `/api/v1/reference-data/species`(`/{id}`) | `species.js` → `collection-route-controller.js` | `requireReadAccess` | queryable, uploadable |
-| GET | `/api/v1/reference-data/map/land` | `map-land.js` → `geojson-collection-route-controller.js` | `requireReadAccess` | queryable, uploadable (GeoJSON) |
-| GET | `/api/v1/reference-data/map/statistical-areas`(`/{id}`) | `map-statistical-areas.js` → `geojson-collection-route-controller.js` | `requireReadAccess` | queryable, uploadable (GeoJSON) |
-| GET | `/api/v1/reference-data/map/ports` | `map-ports.js` → `map-ports-controller.js` | `requireReadAccess` | queryable, derived (not uploadable) |
-| PUT | `/api/v1/reference-data/{dataset}` | `upload-validation-controller.js` (not yet viewed in detail) | `requireWriteAccess` | master-file upload — **the PRD's `data-admin`-restricted route** |
+| Method | Path                                                    | Handler module                                                        | Current protection                                            | Dataset capability                                               |
+| ------ | ------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| GET    | `/health`                                               | `src/routes/health.js`                                                | None (liveness only)                                          | n/a                                                              |
+| GET    | `/health/ready`                                         | `src/routes/readiness.js`                                             | None (503 when not ready)                                     | n/a                                                              |
+| GET    | `/health/dependencies`                                  | `src/routes/dependency-status.js`                                     | None (diagnostic only; no raw dependency errors/URLs exposed) | n/a                                                              |
+| GET    | `/openapi.json`                                         | `src/routes/openapi.js`                                               | None (published static doc)                                   | n/a                                                              |
+| GET    | `/openapi.yaml`                                         | `src/routes/openapi.js`                                               | None (published static doc)                                   | n/a                                                              |
+| GET    | `/api/v1/reference-data/manifest`                       | `manifest-controller.js`                                              | `requireReadAccess`                                           | n/a                                                              |
+| GET    | `/api/v1/reference-data/vessels`(`/{id}`)               | `vessels.js` → `collection-route-controller.js`                       | `requireReadAccess`                                           | queryable, uploadable                                            |
+| GET    | `/api/v1/reference-data/gears`(`/{id}`)                 | `gears.js` → `collection-route-controller.js`                         | `requireReadAccess`                                           | queryable, uploadable                                            |
+| GET    | `/api/v1/reference-data/ports`(`/{id}`)                 | `ports.js` → `collection-route-controller.js`                         | `requireReadAccess`                                           | queryable, uploadable                                            |
+| GET    | `/api/v1/reference-data/species`(`/{id}`)               | `species.js` → `collection-route-controller.js`                       | `requireReadAccess`                                           | queryable, uploadable                                            |
+| GET    | `/api/v1/reference-data/map/land`                       | `map-land.js` → `geojson-collection-route-controller.js`              | `requireReadAccess`                                           | queryable, uploadable (GeoJSON)                                  |
+| GET    | `/api/v1/reference-data/map/statistical-areas`(`/{id}`) | `map-statistical-areas.js` → `geojson-collection-route-controller.js` | `requireReadAccess`                                           | queryable, uploadable (GeoJSON)                                  |
+| GET    | `/api/v1/reference-data/map/ports`                      | `map-ports.js` → `map-ports-controller.js`                            | `requireReadAccess`                                           | queryable, derived (not uploadable)                              |
+| PUT    | `/api/v1/reference-data/{dataset}`                      | `upload-validation-controller.js` (not yet viewed in detail)          | `requireWriteAccess`                                          | master-file upload — **the PRD's `data-admin`-restricted route** |
 
 Every currently-queryable/uploadable dataset route is already behind one of the two
 shared helpers — there is no unprotected data route today. The single upload route
