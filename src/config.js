@@ -114,7 +114,7 @@ export const config = convict({
     },
     endpointUrl: {
       doc: 'Optional S3-compatible endpoint override, e.g. Floci for local development. Leave unset in deployed AWS environments to use the default AWS endpoint.',
-      format: 'optional-url',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
       env: 'AWS_ENDPOINT_URL'
@@ -214,7 +214,7 @@ export const config = convict({
   authentication: {
     serviceUrl: {
       doc: 'Base URL of the Authentication Service. Only consumed by the Validation Module.',
-      format: 'optional-url',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
       env: 'AUTHENTICATION_SERVICE_URL'
@@ -246,21 +246,21 @@ export const config = convict({
   entra: {
     issuer: {
       doc: 'Expected Microsoft Entra External ID token issuer (iss claim). Required before Entra authentication can be enabled.',
-      format: 'optional-url',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
       env: 'ENTRA_ISSUER'
     },
     audience: {
       doc: 'Expected API audience (aud claim) for Entra access tokens intended for this service.',
-      format: 'optional-non-empty-string',
+      format: convictValidateOptionalNonEmptyString.name,
       nullable: true,
       default: null,
       env: 'ENTRA_AUDIENCE'
     },
     metadataUrl: {
       doc: 'Entra OpenID Connect discovery metadata document location, used to resolve signing keys.',
-      format: 'optional-url',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
       env: 'ENTRA_OIDC_METADATA_URL'
@@ -273,7 +273,7 @@ export const config = convict({
     },
     identifierClaim: {
       doc: "Name of the token claim providing the stable Entra user identifier correlated with the User Profile Service's user record.",
-      format: 'optional-non-empty-string',
+      format: convictValidateOptionalNonEmptyString.name,
       nullable: true,
       default: null,
       env: 'ENTRA_IDENTIFIER_CLAIM'
@@ -288,28 +288,28 @@ export const config = convict({
   userProfileService: {
     baseUrl: {
       doc: 'Base URL of the User Profile Service used for user-role and role-definition retrieval.',
-      format: 'optional-url',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
       env: 'USER_PROFILE_SERVICE_BASE_URL'
     },
     userRoleEndpointPath: {
       doc: "Path appended to the User Profile Service base URL to retrieve a user's assigned roles, only if it cannot be derived from an existing client.",
-      format: 'optional-non-empty-string',
+      format: convictValidateOptionalNonEmptyString.name,
       nullable: true,
       default: null,
       env: 'USER_PROFILE_SERVICE_USER_ROLE_ENDPOINT_PATH'
     },
     roleDefinitionEndpointPath: {
       doc: 'Path appended to the User Profile Service base URL to retrieve Reference Data Service role definitions.',
-      format: 'optional-non-empty-string',
+      format: convictValidateOptionalNonEmptyString.name,
       nullable: true,
       default: null,
       env: 'USER_PROFILE_SERVICE_ROLE_DEFINITION_ENDPOINT_PATH'
     },
     serviceIdentifier: {
       doc: 'Reference Data Service identifier used when requesting role definitions from the User Profile Service.',
-      format: 'optional-non-empty-string',
+      format: convictValidateOptionalNonEmptyString.name,
       nullable: true,
       default: null,
       env: 'USER_PROFILE_SERVICE_SERVICE_IDENTIFIER'
