@@ -5,7 +5,7 @@ import { createUploadValidationController } from '#/reference-data/controller/up
 import { createFakePersistence } from '#/reference-data/controller/controller-test-helpers.js'
 import { createInMemoryDataStore } from '#/reference-data/in-memory-store/index.js'
 import {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildTestServerWithRoutes
 } from '#/routes/route-test-helpers.js'
 import validPortsCollection from '#/common/schemas/fixtures/valid/ports.json' with { type: 'json' }
@@ -13,25 +13,19 @@ import validPortsCollection from '#/common/schemas/fixtures/valid/ports.json' wi
 const UPLOAD_PATH = '/__test/reference-data/{dataset}'
 
 function createWriteCapableAuthenticationClient() {
-  const base = createStubAuthenticationClient()
-  return {
-    authenticate: async ({ token }) => {
-      if (token === 'write-token') {
-        return {
-          authenticated: true,
-          actor: { actorId: 'a1', permissions: ['reference-data.write'] }
-        }
-      }
-      return base.authenticate({ token })
+  return createStubSecurity({
+    actorsByToken: {
+      'write-token': { actorId: 'a1', roles: ['data-admin'] },
+      'read-token': { actorId: 'a2', roles: ['reference-data.read'] }
     }
-  }
+  })
 }
 
 let server
 
 async function buildServer() {
   const { handler } = createUploadValidationController({
-    authenticationClient: createWriteCapableAuthenticationClient(),
+    security: createWriteCapableAuthenticationClient(),
     persistence: createFakePersistence(),
     store: createInMemoryDataStore(),
     clock: { now: () => '2026-09-17T00:00:00Z' }

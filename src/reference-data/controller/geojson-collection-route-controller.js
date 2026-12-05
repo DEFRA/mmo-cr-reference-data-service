@@ -54,15 +54,15 @@ function conditionalResponse(h, etag, body) {
 }
 
 /**
- * @param {{ config: object, query: object, authenticationClient: object }} deps
+ * @param {{ config: object, query: object, security: object }} deps
  */
 export function createGeoJsonCollectionRouteController({
   config,
   query,
-  authenticationClient
+  security
 }) {
   async function collectionHandler(request, h) {
-    await requireReadAccess(request, authenticationClient)
+    await requireReadAccess(request, security)
     const result = query.queryCollection(config, request.query)
     return conditionalResponse(
       h,
@@ -72,7 +72,7 @@ export function createGeoJsonCollectionRouteController({
   }
 
   async function itemHandler(request, h) {
-    await requireReadAccess(request, authenticationClient)
+    await requireReadAccess(request, security)
     const result = query.getItemById(config, request.params.id, request.query)
     return conditionalResponse(h, result.etag, result.item).ifNoneMatch(
       request.headers['if-none-match']

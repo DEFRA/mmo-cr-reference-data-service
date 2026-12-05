@@ -18,6 +18,7 @@ export const SERVICE_ERROR_CODES = Object.freeze({
   SCHEMA_VALIDATION_FAILED: 'schema_validation_failed',
   BUSINESS_VALIDATION_FAILED: 'business_validation_failed',
   AUTHENTICATION_SERVICE_UNAVAILABLE: 'authentication_service_unavailable',
+  AUTHORIZATION_SERVICE_UNAVAILABLE: 'authorization_service_unavailable',
   REFERENCE_STORE_UNAVAILABLE: 'reference_store_unavailable',
   REFERENCE_DATA_UNAVAILABLE: 'reference_data_unavailable',
   INTERNAL_ERROR: 'internal_error'

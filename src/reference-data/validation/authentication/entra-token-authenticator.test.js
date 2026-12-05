@@ -1,0 +1,415 @@
+/* global fetchMock */
+import { beforeEach, describe, expect, test } from 'vitest'
+import { SignJWT, exportJWK, generateKeyPair } from 'jose'
+
+import {
+  createEntraTokenAuthenticator,
+  extractBearerToken
+} from './entra-token-authenticator.js'
+import { createEntraMetadataResolver } from './entra-metadata-resolver.js'
+
+// fetchMock is set globally by .vite/setup-files.js (vitest-fetch-mock).
+
+const ISSUER = 'https://login.example.com/tenant-id/v2.0'
+const AUDIENCE = 'api://reference-data-service'
+const IDENTIFIER_CLAIM = 'oid'
+const METADATA_URL =
+  'https://login.example.com/.well-known/openid-configuration'
+const JWKS_URL = 'https://login.example.com/discovery/keys'
+
+async function createSigningMaterial(kid = 'key-1') {
+  const { publicKey, privateKey } = await generateKeyPair('RS256', {
+    extractable: true
+  })
+  const jwk = await exportJWK(publicKey)
+  jwk.kid = kid
+  jwk.use = 'sig'
+  jwk.alg = 'RS256'
+  return { privateKey, jwk }
+}
+
+function mockDiscovery(jwks) {
+  fetchMock.mockResponseOnce(JSON.stringify({ jwks_uri: JWKS_URL }))
+  fetchMock.mockResponseOnce(JSON.stringify({ keys: jwks }))
+}
+
+function buildAuthenticator({ allowedAlgorithms = ['RS256'], onFailure } = {}) {
+  const metadataResolver = createEntraMetadataResolver({
+    metadataUrl: METADATA_URL,
+    requestTimeoutMs: 200,
+    metadataRefreshIntervalSeconds: 3600,
+    minimumRefreshIntervalSeconds: 60
+  })
+  return createEntraTokenAuthenticator({
+    issuer: ISSUER,
+    audience: AUDIENCE,
+    allowedAlgorithms,
+    identifierClaim: IDENTIFIER_CLAIM,
+    metadataResolver,
+    onFailure
+  })
+}
+
+async function signToken({
+  privateKey,
+  kid,
+  alg = 'RS256',
+  issuer = ISSUER,
+  audience = AUDIENCE,
+  claims = { oid: 'user-object-id-1' },
+  expiresIn = '1h',
+  notBefore
+}) {
+  let builder = new SignJWT(claims)
+    .setProtectedHeader({ alg, kid })
+    .setIssuedAt()
+    .setIssuer(issuer)
+    .setAudience(audience)
+    .setExpirationTime(expiresIn)
+  if (notBefore) {
+    builder = builder.setNotBefore(notBefore)
+  }
+  return builder.sign(privateKey)
+}
+
+beforeEach(() => {
+  fetchMock.resetMocks()
+})
+
+describe('#extractBearerToken', () => {
+  test('returns null for a missing header', () => {
+    expect(extractBearerToken(undefined)).toBeNull()
+  })
+
+  test('returns null for a non-Bearer scheme', () => {
+    expect(extractBearerToken('Basic dXNlcjpwYXNz')).toBeNull()
+  })
+
+  test('returns null for an empty Bearer credential', () => {
+    expect(extractBearerToken('Bearer ')).toBeNull()
+  })
+
+  test('returns the token for a well-formed Bearer header', () => {
+    expect(extractBearerToken('Bearer abc.def.ghi')).toBe('abc.def.ghi')
+  })
+})
+
+describe('#createEntraTokenAuthenticator construction', () => {
+  test('constructing the authenticator performs no network request', () => {
+    buildAuthenticator()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('can be used in place of the existing authentication-client contract', () => {
+    const authenticator = buildAuthenticator()
+    expect(typeof authenticator.authenticate).toBe('function')
+    expect(typeof authenticator.authorize).toBe('function')
+  })
+})
+
+describe('#createEntraTokenAuthenticator credential extraction failures', () => {
+  test('fails closed on a missing Authorization header with no network call', async () => {
+    const authenticator = buildAuthenticator()
+    const outcome = await authenticator.authenticate({ correlationId: 'c-1' })
+    expect(outcome.authenticated).toBe(false)
+    expect(outcome.failure.code).toBe('unauthorized')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('fails closed on a non-Bearer scheme with no network call', async () => {
+    const authenticator = buildAuthenticator()
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: 'Basic dXNlcjpwYXNz'
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('fails closed on an empty bearer token with no network call', async () => {
+    const authenticator = buildAuthenticator()
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: 'Bearer '
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('fails closed on a malformed (non-JWT) token', async () => {
+    mockDiscovery([])
+    const authenticator = buildAuthenticator()
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: 'Bearer not-a-jwt'
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(outcome.failure.code).toBe('unauthorized')
+  })
+})
+
+describe('#createEntraTokenAuthenticator token validation', () => {
+  test('authenticates a valid token and extracts the stable identifier', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const authenticator = buildAuthenticator()
+    const token = await signToken({ privateKey, kid: jwk.kid })
+
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`,
+      correlationId: 'c-2'
+    })
+
+    expect(outcome).toEqual({
+      authenticated: true,
+      actor: { actorId: 'user-object-id-1', permissions: [] },
+      correlationId: 'c-2'
+    })
+  })
+
+  test('rejects a token with a forged signature', async () => {
+    const { jwk } = await createSigningMaterial()
+    const forged = await createSigningMaterial(jwk.kid) // different private key, same kid
+    const token = await signToken({
+      privateKey: forged.privateKey,
+      kid: jwk.kid
+    })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('signature')
+  })
+
+  test('rejects an unsigned (alg=none) token', async () => {
+    const { jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const authenticator = buildAuthenticator()
+
+    const unsignedToken = `${Buffer.from(
+      JSON.stringify({ alg: 'none', typ: 'JWT' })
+    ).toString('base64url')}.${Buffer.from(
+      JSON.stringify({ oid: 'user-object-id-1', iss: ISSUER, aud: AUDIENCE })
+    ).toString('base64url')}.`
+
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${unsignedToken}`
+    })
+    expect(outcome.authenticated).toBe(false)
+  })
+
+  test('rejects a token signed with an algorithm outside the allowlist', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('ES256', {
+      extractable: true
+    })
+    const jwk = await exportJWK(publicKey)
+    jwk.kid = 'key-es256'
+    jwk.use = 'sig'
+    jwk.alg = 'ES256'
+    mockDiscovery([jwk])
+    const authenticator = buildAuthenticator({ allowedAlgorithms: ['RS256'] })
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      alg: 'ES256'
+    })
+
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+    expect(outcome.authenticated).toBe(false)
+  })
+
+  test('rejects a token with the wrong issuer', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      issuer: 'https://attacker.example/tenant/v2.0'
+    })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('issuer')
+  })
+
+  test('rejects a token with the wrong audience', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      audience: 'api://some-other-service'
+    })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('audience')
+  })
+
+  test('rejects an expired token', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      expiresIn: '-1h'
+    })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('expired')
+  })
+
+  test('rejects a not-yet-valid token', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      notBefore: '1h'
+    })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('not-before')
+  })
+
+  test('rejects a token missing the stable identifier claim', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({ privateKey, kid: jwk.kid, claims: {} })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('missing-identifier')
+  })
+
+  test('rejects a token with a malformed (non-string) stable identifier claim', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      claims: { oid: 12345 }
+    })
+
+    const onFailureCalls = []
+    const outcome = await buildAuthenticatorAndAuthenticate({
+      jwk,
+      token,
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('missing-identifier')
+  })
+
+  test('ignores a caller-supplied identity claim and derives actorId only from the validated token', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      claims: { oid: 'real-user-id', actorId: 'attacker-supplied-id' }
+    })
+    mockDiscovery([jwk])
+    const authenticator = buildAuthenticator()
+
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+    expect(outcome.actor.actorId).toBe('real-user-id')
+  })
+
+  test('rejects a token signed with an unresolvable (unknown) signing key', async () => {
+    const { privateKey, jwk } = await createSigningMaterial('key-unused')
+    const unrelated = await createSigningMaterial('key-other')
+    mockDiscovery([unrelated.jwk]) // published key set never contains "key-unused"
+    const token = await signToken({ privateKey, kid: jwk.kid })
+
+    const onFailureCalls = []
+    const authenticator = buildAuthenticator({
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('unknown-key')
+  })
+
+  test('fails closed when the OIDC metadata document is unavailable', async () => {
+    fetchMock.mockResponseOnce('', { status: 503 })
+    const { privateKey, jwk } = await createSigningMaterial()
+    const token = await signToken({ privateKey, kid: jwk.kid })
+
+    const onFailureCalls = []
+    const authenticator = buildAuthenticator({
+      onFailure: (d) => onFailureCalls.push(d)
+    })
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+    expect(outcome.authenticated).toBe(false)
+    expect(onFailureCalls[0].reason).toBe('metadata-unavailable')
+  })
+
+  async function buildAuthenticatorAndAuthenticate({ jwk, token, onFailure }) {
+    mockDiscovery([jwk])
+    const authenticator = buildAuthenticator({ onFailure })
+    return authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+  }
+})
+
+describe('#createEntraTokenAuthenticator safe failure behaviour', () => {
+  test('never exposes validation internals in the public failure outcome', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const authenticator = buildAuthenticator()
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      issuer: 'https://attacker.example'
+    })
+
+    const outcome = await authenticator.authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+    expect(Object.keys(outcome.failure)).toEqual(['code', 'message'])
+    expect(outcome.failure.message).not.toMatch(/iss|issuer|claim|jwt/i)
+  })
+
+  test('does not invoke onFailure or jwtVerify work beyond what is necessary after extraction fails', async () => {
+    const calls = []
+    const authenticator = buildAuthenticator({
+      onFailure: (details) => calls.push(details)
+    })
+    await authenticator.authenticate({ authorizationHeader: 'Bearer ' })
+    expect(calls).toEqual([
+      { reason: 'missing-token', correlationId: undefined }
+    ])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

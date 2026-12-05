@@ -434,17 +434,17 @@ async function handleFullReplacement({
 }
 
 /**
- * @param {{ authenticationClient: import('#/common/contracts/authentication-client.js').AuthenticationClient, persistence?: import('#/common/contracts/reference-data-repository.js'), store?: import('#/common/contracts/in-memory-data-store.js'), clock?: { now: () => string } }} deps
+ * @param {{ security: import('./read-access.js').SecurityDependencies, persistence?: import('#/common/contracts/reference-data-repository.js'), store?: import('#/common/contracts/in-memory-data-store.js'), clock?: { now: () => string } }} deps
  */
 export function createUploadValidationController({
-  authenticationClient,
+  security,
   persistence,
   store,
   clock = DEFAULT_CLOCK
 }) {
   async function handler(request, h) {
     const { dataset } = request.params
-    const actor = await requireWriteAccess(request, authenticationClient)
+    const actor = await requireWriteAccess(request, security)
 
     const file = extractSingleUploadedFile(request.payload)
     const collection = parseUploadedFileContent({ dataset, file })

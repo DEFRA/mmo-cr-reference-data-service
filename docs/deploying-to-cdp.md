@@ -85,18 +85,22 @@ Set these per environment in the CDP Portal's environment-variable/secrets scree
 service (never hard-coded, never committed). Everything not listed uses the documented default
 (see [README § Configuration](../README.md#configuration) and [src/config.js](../src/config.js)).
 
-| Variable                             | Value in deployed environments                                                                                                          |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `REFERENCE_DATA_BUCKET`              | The bucket name provisioned in [§3](#3-requesting-the-s3-bucket-this-service-needs) for that environment                                |
-| `AWS_REGION`                         | Region the bucket was provisioned in (`eu-west-2` unless the portal says otherwise)                                                     |
-| `AWS_ENDPOINT_URL`                   | **Leave unset** — must not be set outside local development                                                                             |
-| `S3_FORCE_PATH_STYLE`                | **Leave unset/`false`** — only needed for Floci locally                                                                                 |
-| `AUTHENTICATION_SERVICE_URL`         | The deployed Authentication Service's URL for that environment (see [§8](#8-networking-calling-and-being-called-by-other-cdp-services)) |
-| `AUTHENTICATION_SERVICE_TIMEOUT_MS`  | Tune only if the real service's latency profile requires it (default `2000`)                                                            |
-| `REFERENCE_DATA_REFRESH_INTERVAL_MS` | Default `60000` unless the team decides otherwise                                                                                       |
-| `REFERENCE_DATA_MAX_UPLOAD_BYTES`    | Default `26214400` (25 MiB) unless a specific dataset is known to exceed it                                                             |
-| `LOG_LEVEL`                          | `info` in `prod`; `debug` temporarily in `dev`/`test` if needed for troubleshooting                                                     |
-| `METRICS_ENABLED` / `AUDIT_ENABLED`  | Leave at default (`true`) in every deployed environment                                                                                 |
+| Variable                                | Value in deployed environments                                                                                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REFERENCE_DATA_BUCKET`                 | The bucket name provisioned in [§3](#3-requesting-the-s3-bucket-this-service-needs) for that environment                                              |
+| `AWS_REGION`                            | Region the bucket was provisioned in (`eu-west-2` unless the portal says otherwise)                                                                   |
+| `AWS_ENDPOINT_URL`                      | **Leave unset** — must not be set outside local development                                                                                           |
+| `S3_FORCE_PATH_STYLE`                   | **Leave unset/`false`** — only needed for Floci locally                                                                                               |
+| `ENTRA_ISSUER`                          | The tenant's exact token issuer (`iss` claim) for that environment                                                                                    |
+| `ENTRA_AUDIENCE`                        | This API's registered audience (`aud` claim) for that environment                                                                                     |
+| `ENTRA_OIDC_METADATA_URL`               | The tenant's OIDC discovery metadata document URL for that environment                                                                                |
+| `AUTHORIZATION_SERVICE_ID`              | This service's identifier as registered with the User Profile Service                                                                                 |
+| `AUTHORIZATION_USER_ROLES_URL_TEMPLATE` | The deployed User Profile Service's user-roles endpoint for that environment (see [§8](#8-networking-calling-and-being-called-by-other-cdp-services)) |
+| `AUTHORIZATION_ROLE_DEFINITIONS_URL`    | The deployed User Profile Service's role-definitions endpoint for that environment                                                                    |
+| `REFERENCE_DATA_REFRESH_INTERVAL_MS`    | Default `60000` unless the team decides otherwise                                                                                                     |
+| `REFERENCE_DATA_MAX_UPLOAD_BYTES`       | Default `26214400` (25 MiB) unless a specific dataset is known to exceed it                                                                           |
+| `LOG_LEVEL`                             | `info` in `prod`; `debug` temporarily in `dev`/`test` if needed for troubleshooting                                                                   |
+| `METRICS_ENABLED` / `AUDIT_ENABLED`     | Leave at default (`true`) in every deployed environment                                                                                               |
 
 `PORT`, `SERVICE_VERSION`, and `ENVIRONMENT` are set by the CDP platform itself at deploy time —
 don't set them manually. `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` must never be set in a
@@ -155,13 +159,16 @@ environment are deliberately separate steps on CDP (see [§6](#6-deploying-a-bui
 
 ## 8. Networking: calling and being called by other CDP services
 
-This service is a pure consumer of the Authentication Service (no other outbound service
-dependency) and is called by the Catch Recording mobile/backend clients:
+This service is a consumer of Microsoft Entra External ID (token issuer/JWKS, reached
+directly, not via CDP's internal service mesh) and the User Profile Service (no other
+outbound service dependency), and is called by the Catch Recording mobile/backend clients:
 
-- **Outbound** — `AUTHENTICATION_SERVICE_URL` must resolve to the Authentication Service's
-  in-VPC/service-mesh address for the same environment (not a public URL) so calls stay inside
-  CDP's private networking. Confirm the correct per-environment hostname with the Authentication
-  Service's team/portal entry rather than guessing a DNS pattern.
+- **Outbound** — `ENTRA_OIDC_METADATA_URL` must resolve to the tenant's public OIDC
+  discovery endpoint, and `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`/
+  `AUTHORIZATION_ROLE_DEFINITIONS_URL` must resolve to the User Profile Service's
+  in-VPC/service-mesh address for the same environment (not a public URL) so those calls stay
+  inside CDP's private networking. Confirm the correct per-environment hostname with the User
+  Profile Service's team/portal entry rather than guessing a DNS pattern.
 - **Inbound** — callers reach this service through whatever ingress the portal configured
   (typically a private ALB / internal DNS name per environment) — this repo doesn't need to do
   anything extra for that; it's part of the standard service onboarding in [§2](#2-one-time-service-onboarding).
@@ -186,7 +193,8 @@ dependency) and is called by the Catch Recording mobile/backend clients:
 Before deploying to a new environment for the first time:
 
 - [ ] S3 bucket provisioned for this environment and its name set as `REFERENCE_DATA_BUCKET`
-- [ ] `AUTHENTICATION_SERVICE_URL` set to that environment's real Authentication Service address
+- [ ] `ENTRA_ISSUER` / `ENTRA_AUDIENCE` / `ENTRA_OIDC_METADATA_URL` set to that environment's real Entra tenant values
+- [ ] `AUTHORIZATION_SERVICE_ID` / `AUTHORIZATION_USER_ROLES_URL_TEMPLATE` / `AUTHORIZATION_ROLE_DEFINITIONS_URL` set to that environment's real User Profile Service address
 - [ ] `AWS_ENDPOINT_URL` / `S3_FORCE_PATH_STYLE` are **unset** (no Floci-style overrides)
 - [ ] No `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` set anywhere in that environment's config
 - [ ] `LOG_LEVEL` appropriate for the environment (`info` for `prod`)

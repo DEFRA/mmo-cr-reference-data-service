@@ -44,18 +44,18 @@ function conditionalResponse(h, etag, body) {
 }
 
 /**
- * @param {{ dataset: string, config: object, query: object, authenticationClient: object, getProjectionContext?: (request:object)=>object, postProcessCollectionBody?: (body:object, result:object)=>object, postProcessItemBody?: (body:object, result:object)=>object }} deps
+ * @param {{ dataset: string, config: object, query: object, security: object, getProjectionContext?: (request:object)=>object, postProcessCollectionBody?: (body:object, result:object)=>object, postProcessItemBody?: (body:object, result:object)=>object }} deps
  */
 export function createCollectionRouteController({
   config,
   query,
-  authenticationClient,
+  security,
   getProjectionContext = () => ({}),
   postProcessCollectionBody = (body) => body,
   postProcessItemBody = (body) => body
 }) {
   async function collectionHandler(request, h) {
-    await requireReadAccess(request, authenticationClient)
+    await requireReadAccess(request, security)
     const result = query.queryCollection(
       config,
       request.query,
@@ -71,7 +71,7 @@ export function createCollectionRouteController({
   }
 
   async function itemHandler(request, h) {
-    await requireReadAccess(request, authenticationClient)
+    await requireReadAccess(request, security)
     const result = query.getItemById(
       config,
       request.params.id,

@@ -10,8 +10,8 @@ const ALLOWED_PREFIX = join('reference-data', 'persistence')
 const S3_SDK_IMPORT_PATTERN = /['"]@aws-sdk\/client-s3['"]/
 
 const AUTH_CLIENT_ALLOWED_PREFIX = join('reference-data', 'validation')
-const HTTP_AUTH_CLIENT_IMPORT_PATTERN =
-  /['"].*\/authentication\/http-authentication-client\.js['"]/
+const CONCRETE_AUTH_CLIENT_IMPORT_PATTERN =
+  /['"].*\/(authentication\/entra-token-authenticator|authentication\/entra-metadata-resolver|authorization\/user-profile-service-client)\.js['"]/
 
 function collectJsFiles(directory) {
   return readdirSync(directory).flatMap((entry) => {
@@ -37,14 +37,16 @@ describe('#architectureBoundaries', () => {
     expect(offendingFiles).toEqual([])
   })
 
-  test('only the Validation Module imports the concrete Authentication Service client', () => {
+  test('only the Validation Module imports the concrete Entra/User Profile Service clients', () => {
     const offendingFiles = collectJsFiles(SRC_ROOT)
       .filter(
         (filePath) =>
           !relative(SRC_ROOT, filePath).startsWith(AUTH_CLIENT_ALLOWED_PREFIX)
       )
       .filter((filePath) =>
-        HTTP_AUTH_CLIENT_IMPORT_PATTERN.test(readFileSync(filePath, 'utf-8'))
+        CONCRETE_AUTH_CLIENT_IMPORT_PATTERN.test(
+          readFileSync(filePath, 'utf-8')
+        )
       )
 
     expect(offendingFiles).toEqual([])

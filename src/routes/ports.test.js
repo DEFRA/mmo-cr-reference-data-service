@@ -5,7 +5,7 @@ import { createCollectionQueryService } from '#/reference-data/query/collection-
 import { portsQueryConfiguration } from '#/reference-data/query/ports-query-configuration.js'
 import { createCollectionRouteController } from '#/reference-data/controller/collection-route-controller.js'
 import {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildCollectionRouteTestServer,
   registerServerTeardown,
   injectAuthenticatedGet
@@ -38,7 +38,7 @@ async function buildTestServer(ports = [buildPort()]) {
   const { collectionHandler, itemHandler } = createCollectionRouteController({
     config: portsQueryConfiguration,
     query,
-    authenticationClient: createStubAuthenticationClient()
+    security: createStubSecurity()
   })
 
   return buildCollectionRouteTestServer({
