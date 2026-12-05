@@ -269,63 +269,35 @@ export const config = convict({
       doc: 'Signing algorithms accepted for Entra access tokens. Restricted to approved asymmetric algorithms only.',
       format: convictValidateSigningAlgorithmList.name,
       default: ['RS256'],
-      env: 'ENTRA_ALLOWED_SIGNING_ALGORITHMS'
+      env: 'ENTRA_ALLOWED_ALGORITHMS'
     },
     identifierClaim: {
       doc: "Name of the token claim providing the stable Entra user identifier correlated with the User Profile Service's user record.",
       format: convictValidateOptionalNonEmptyString.name,
       nullable: true,
       default: null,
-      env: 'ENTRA_IDENTIFIER_CLAIM'
+      env: 'ENTRA_USER_ID_CLAIM'
     },
-    metadataTimeoutMs: {
+    requestTimeoutMs: {
       doc: 'Timeout in milliseconds for retrieving Entra OpenID Connect metadata and signing keys.',
       format: convictValidatePositiveInteger.name,
       default: 2000,
-      env: 'ENTRA_METADATA_TIMEOUT_MS'
+      env: 'ENTRA_REQUEST_TIMEOUT_MS'
+    },
+    metadataRefreshIntervalSeconds: {
+      doc: 'Interval in seconds for periodic background refresh of Entra OpenID Connect metadata and signing keys.',
+      format: convictValidatePositiveInteger.name,
+      default: 3600,
+      env: 'ENTRA_METADATA_REFRESH_INTERVAL_SECONDS'
+    },
+    minimumRefreshIntervalSeconds: {
+      doc: 'Minimum interval in seconds enforced between controlled signing-key refreshes triggered by an unknown key, preventing refresh-storm abuse.',
+      format: convictValidatePositiveInteger.name,
+      default: 60,
+      env: 'ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS'
     }
   },
   userProfileService: {
-    baseUrl: {
-      doc: 'Base URL of the User Profile Service used for user-role and role-definition retrieval.',
-      format: convictValidateOptionalUrl.name,
-      nullable: true,
-      default: null,
-      env: 'USER_PROFILE_SERVICE_BASE_URL'
-    },
-    userRoleEndpointPath: {
-      doc: "Path appended to the User Profile Service base URL to retrieve a user's assigned roles, only if it cannot be derived from an existing client.",
-      format: convictValidateOptionalNonEmptyString.name,
-      nullable: true,
-      default: null,
-      env: 'USER_PROFILE_SERVICE_USER_ROLE_ENDPOINT_PATH'
-    },
-    roleDefinitionEndpointPath: {
-      doc: 'Path appended to the User Profile Service base URL to retrieve Reference Data Service role definitions.',
-      format: convictValidateOptionalNonEmptyString.name,
-      nullable: true,
-      default: null,
-      env: 'USER_PROFILE_SERVICE_ROLE_DEFINITION_ENDPOINT_PATH'
-    },
-    serviceIdentifier: {
-      doc: 'Reference Data Service identifier used when requesting role definitions from the User Profile Service.',
-      format: convictValidateOptionalNonEmptyString.name,
-      nullable: true,
-      default: null,
-      env: 'USER_PROFILE_SERVICE_SERVICE_IDENTIFIER'
-    },
-    userRoleCacheTtlMs: {
-      doc: 'Lifetime in milliseconds of a cached User Profile Service user-role lookup result, bounding repeated calls without changing the authorization result beyond this window.',
-      format: convictValidatePositiveInteger.name,
-      default: 60000,
-      env: 'USER_PROFILE_SERVICE_USER_ROLE_CACHE_TTL_MS'
-    },
-    roleDefinitionCacheTtlMs: {
-      doc: 'Lifetime in milliseconds of a cached User Profile Service role-definition lookup result.',
-      format: convictValidatePositiveInteger.name,
-      default: 300000,
-      env: 'USER_PROFILE_SERVICE_ROLE_DEFINITION_CACHE_TTL_MS'
-    },
     timeoutMs: {
       doc: 'Timeout in milliseconds for User Profile Service requests.',
       format: convictValidatePositiveInteger.name,
@@ -343,6 +315,53 @@ export const config = convict({
       format: convictValidateNonNegativeInteger.name,
       default: 100,
       env: 'USER_PROFILE_SERVICE_RETRY_DELAY_MS'
+    }
+  },
+  authorization: {
+    serviceId: {
+      doc: 'Service identifier presented to the User Profile Service when requesting role definitions and user-role data.',
+      format: convictValidateOptionalNonEmptyString.name,
+      nullable: true,
+      default: null,
+      env: 'AUTHORIZATION_SERVICE_ID'
+    },
+    userRolesUrlTemplate: {
+      doc: "URL template for retrieving a user's assigned roles from the User Profile Service. Must contain an '{entraObjectId}' placeholder substituted with the validated token identifier.",
+      format: convictValidateOptionalNonEmptyString.name,
+      nullable: true,
+      default: null,
+      env: 'AUTHORIZATION_USER_ROLES_URL_TEMPLATE'
+    },
+    roleDefinitionsUrl: {
+      doc: 'URL for retrieving Reference Data Service role definitions from the User Profile Service.',
+      format: convictValidateOptionalUrl.name,
+      nullable: true,
+      default: null,
+      env: 'AUTHORIZATION_ROLE_DEFINITIONS_URL'
+    },
+    userRoleCacheTtlSeconds: {
+      doc: 'Lifetime in seconds of a cached User Profile Service user-role lookup result, bounding repeated calls without changing the authorization result beyond this window.',
+      format: convictValidatePositiveInteger.name,
+      default: 300,
+      env: 'AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS'
+    },
+    userRoleCacheMaximumEntries: {
+      doc: 'Maximum number of cached user-role lookup results held at once, bounding memory use.',
+      format: convictValidatePositiveInteger.name,
+      default: 1000,
+      env: 'AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES'
+    },
+    roleDefinitionsCacheTtlSeconds: {
+      doc: 'Lifetime in seconds of a cached User Profile Service role-definition lookup result.',
+      format: convictValidatePositiveInteger.name,
+      default: 300,
+      env: 'AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS'
+    },
+    roleDefinitionsCacheMaximumStaleSeconds: {
+      doc: 'Maximum age in seconds a stale cached role-definition result may still be used while the User Profile Service is unavailable, before authorization fails closed.',
+      format: convictValidateNonNegativeInteger.name,
+      default: 900,
+      env: 'AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS'
     }
   }
 })
