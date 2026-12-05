@@ -6,6 +6,11 @@
 // `createRemoteJWKSet`, never re-implemented here.
 import { createRemoteJWKSet } from 'jose'
 
+import {
+  recordCounter,
+  METRIC_NAMES
+} from '#/common/helpers/observability/metrics.js'
+
 async function fetchMetadataDocument({
   metadataUrl,
   requestTimeoutMs,
@@ -69,11 +74,20 @@ export function createEntraMetadataResolver({
         fetchFn
       })
         .then(({ jwksUri }) => {
+          recordCounter(METRIC_NAMES.ENTRA_METADATA_REFRESH_TOTAL, 1, {
+            result: 'success'
+          })
           cachedMetadata = {
             jwksUri,
             expiresAt: now() + metadataRefreshIntervalSeconds * 1000
           }
           return cachedMetadata
+        })
+        .catch((cause) => {
+          recordCounter(METRIC_NAMES.ENTRA_METADATA_REFRESH_TOTAL, 1, {
+            result: 'failure'
+          })
+          throw cause
         })
         .finally(() => {
           inflightMetadataFetch = null

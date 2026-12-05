@@ -46,6 +46,18 @@ export const METRIC_NAMES = Object.freeze({
   PERSISTENCE_OPERATION_DURATION_MS:
     'reference_data_persistence_operation_duration_ms',
   PERSISTENCE_FAILURES_TOTAL: 'reference_data_persistence_failures_total',
+  // Authentication/authorization observability not already covered by the
+  // per-route `HTTP_REQUESTS_TOTAL`/`HTTP_REQUEST_DURATION_MS` dimensions
+  // (which already capture authentication/authorization success, denial, and
+  // upload-authorization results by route/method/status_code).
+  USER_PROFILE_SERVICE_REQUEST_DURATION_MS:
+    'reference_data_user_profile_service_request_duration_ms',
+  USER_PROFILE_SERVICE_FAILURES_TOTAL:
+    'reference_data_user_profile_service_failures_total',
+  USER_ROLE_CACHE_LOOKUPS_TOTAL: 'reference_data_user_role_cache_lookups_total',
+  ROLE_DEFINITIONS_CACHE_LOOKUPS_TOTAL:
+    'reference_data_role_definitions_cache_lookups_total',
+  ENTRA_METADATA_REFRESH_TOTAL: 'reference_data_entra_metadata_refresh_total',
   READINESS: 'reference_data_readiness'
 })
 

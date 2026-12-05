@@ -1,5 +1,15 @@
 import { describe, expect, test, vi } from 'vitest'
 
+vi.mock('#/common/helpers/observability/metrics.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    recordCounter: vi.fn(),
+    recordDuration: vi.fn(),
+    recordGauge: vi.fn()
+  }
+})
+
 import { createRoleAuthorizationService } from './role-authorization-service.js'
 import { createRoleDefinitionsCache } from './role-definitions-cache.js'
 import { createUserRoleCache } from './user-role-cache.js'
@@ -329,5 +339,44 @@ describe('#authorizeRole caching behaviour', () => {
     })
 
     expect(roleDefinitionsCache.get().definitionsByRoleId).toBe(DEFINITIONS)
+  })
+})
+
+describe('#authorizeRole cache metrics', () => {
+  test('records a cache miss then a cache hit for role-definitions and user-roles', async () => {
+    const { recordCounter } =
+      await import('#/common/helpers/observability/metrics.js')
+    recordCounter.mockClear()
+    const authService = service()
+
+    await authService.authorizeRole({
+      actorId: 'user-1',
+      requiredRoleId: 'data-admin'
+    })
+    await authService.authorizeRole({
+      actorId: 'user-1',
+      requiredRoleId: 'data-admin'
+    })
+
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_role_definitions_cache_lookups_total',
+      1,
+      { result: 'miss' }
+    )
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_role_definitions_cache_lookups_total',
+      1,
+      { result: 'hit' }
+    )
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_user_role_cache_lookups_total',
+      1,
+      { result: 'miss' }
+    )
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_user_role_cache_lookups_total',
+      1,
+      { result: 'hit' }
+    )
   })
 })

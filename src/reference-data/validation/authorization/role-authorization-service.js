@@ -11,6 +11,10 @@
 // User Profile Service response.
 
 import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
+import {
+  recordCounter,
+  METRIC_NAMES
+} from '#/common/helpers/observability/metrics.js'
 
 function raiseAuthorizationError(code, message) {
   const error = new Error(message)
@@ -28,8 +32,14 @@ function createDefinitionsResolver({ client, cache, reportFailure }) {
   return async function resolveDefinitions(correlationId) {
     const cached = cache.get()
     if (cached && !cached.isStale) {
+      recordCounter(METRIC_NAMES.ROLE_DEFINITIONS_CACHE_LOOKUPS_TOTAL, 1, {
+        result: 'hit'
+      })
       return cached.definitionsByRoleId
     }
+    recordCounter(METRIC_NAMES.ROLE_DEFINITIONS_CACHE_LOOKUPS_TOTAL, 1, {
+      result: 'miss'
+    })
 
     if (!inFlight) {
       inFlight = client.getRoleDefinitions({ correlationId }).finally(() => {
@@ -59,8 +69,14 @@ function createUserRolesResolver({ client, cache, reportFailure }) {
   return async function resolveUserRoles(entraObjectId, correlationId) {
     const cached = cache.get(entraObjectId)
     if (cached) {
+      recordCounter(METRIC_NAMES.USER_ROLE_CACHE_LOOKUPS_TOTAL, 1, {
+        result: 'hit'
+      })
       return cached
     }
+    recordCounter(METRIC_NAMES.USER_ROLE_CACHE_LOOKUPS_TOTAL, 1, {
+      result: 'miss'
+    })
 
     if (!inFlight.has(entraObjectId)) {
       const promise = client

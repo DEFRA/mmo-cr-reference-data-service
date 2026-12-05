@@ -1,5 +1,15 @@
 /* global fetchMock */
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+
+vi.mock('#/common/helpers/observability/metrics.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    recordCounter: vi.fn(),
+    recordDuration: vi.fn(),
+    recordGauge: vi.fn()
+  }
+})
 
 import { createUserProfileServiceClient } from './user-profile-service-client.js'
 
@@ -252,5 +262,68 @@ describe('#getRoleDefinitions', () => {
     const result = await client().getRoleDefinitions({})
 
     expect(result.ok).toBe(false)
+  })
+})
+
+describe('#request metrics', () => {
+  test('records duration and no failure for a successful user-roles request', async () => {
+    const { recordCounter, recordDuration } =
+      await import('#/common/helpers/observability/metrics.js')
+    recordCounter.mockClear()
+    recordDuration.mockClear()
+    fetchMock.mockResponseOnce(
+      JSON.stringify({
+        schemaVersion: '1.0',
+        definitionsVersion: '1',
+        userId: 'user-1',
+        roles: ['data-admin']
+      })
+    )
+
+    await client().getUserRoles({ entraObjectId: 'user-1' })
+
+    expect(recordDuration).toHaveBeenCalledWith(
+      'reference_data_user_profile_service_request_duration_ms',
+      expect.any(Number),
+      { operation: 'user-roles' }
+    )
+    expect(recordCounter).not.toHaveBeenCalledWith(
+      'reference_data_user_profile_service_failures_total',
+      expect.anything(),
+      expect.anything()
+    )
+  })
+
+  test('records a failure count for an unreachable role-definitions request', async () => {
+    const { recordCounter, recordDuration } =
+      await import('#/common/helpers/observability/metrics.js')
+    recordCounter.mockClear()
+    recordDuration.mockClear()
+    fetchMock.mockResponseOnce('', { status: 500 })
+
+    await client().getRoleDefinitions({})
+
+    expect(recordDuration).toHaveBeenCalledWith(
+      'reference_data_user_profile_service_request_duration_ms',
+      expect.any(Number),
+      { operation: 'role-definitions' }
+    )
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_user_profile_service_failures_total',
+      1,
+      { operation: 'role-definitions' }
+    )
+  })
+
+  test('does not record a request metric when configuration is missing', async () => {
+    const { recordCounter, recordDuration } =
+      await import('#/common/helpers/observability/metrics.js')
+    recordCounter.mockClear()
+    recordDuration.mockClear()
+
+    await client({ serviceId: null }).getRoleDefinitions({})
+
+    expect(recordDuration).not.toHaveBeenCalled()
+    expect(recordCounter).not.toHaveBeenCalled()
   })
 })

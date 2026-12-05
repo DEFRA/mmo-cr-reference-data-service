@@ -113,11 +113,10 @@ Configuration is loaded and validated at startup from environment variables (see
 
 Invalid mandatory configuration (e.g. an out-of-range port or a malformed URL) prevents the service from starting and produces a validation error. Secret values are never logged or included in validation errors.
 
-The Entra and User Profile Service variables above are defined but **not yet enforced**: they
-are part of the in-progress Microsoft Entra External ID / User Profile Service integration
-(see `design/enable-entra/`). Values are format-validated at startup when set, exactly like
-every other configuration field, but no request is rejected on their basis until token
-validation and role-based authorization are implemented in a later step.
+The Entra and User Profile Service variables above are **enforced**: every write operation and
+every manifest/collection read API requires a valid Entra access token and the matching
+User Profile Service role (see
+[Authentication and permission model](#authentication-and-permission-model)).
 
 ### Testing
 
@@ -280,7 +279,7 @@ health-probe conventions) and always return `Cache-Control: no-store`.
 
 - `GET /health` — **liveness** only. Returns `200` with
   `{ status: 'ok', service, timestamp }` whenever the process can handle
-  requests, regardless of S3/Floci, Authentication Service, or startup
+  requests, regardless of S3/Floci, Entra/User Profile Service, or startup
   hydration state. Never makes a dependency call.
 - `GET /health/ready` — **readiness**. Returns `200` with `status: 'ready'`
   once startup hydration has loaded every mandatory dataset
@@ -302,15 +301,16 @@ health-probe conventions) and always return `Cache-Control: no-store`.
   `/health/ready`). Only `referenceData` is
   `requiredForReadiness`; the endpoint returns `503` only when it is
   `unavailable`, `200` otherwise. Never exposes bucket names, object keys,
-  Authentication Service URLs, or raw dependency errors.
+  Entra/User Profile Service URLs, or raw dependency errors.
 
 ### Manifest API
 
 `GET /api/v1/reference-data/manifest` returns the active version, GUID, ETag, format, and public
 URL of every persisted dataset (`vessels`, `gears`, `ports`, `species`, `map-land`,
 `map-statistical-areas`). It never includes `map-ports` (always derived from `ports`, never an
-independent manifest entry). Requires the `reference-data.read` permission via the existing
-provisional Authentication Service integration (`Authorization: Bearer <token>`).
+independent manifest entry). Requires a valid Entra access token and the `reference-data.read`
+User Profile Service role (`Authorization: Bearer <token>`; see
+[Authentication and permission model](#authentication-and-permission-model)).
 
 - `?include=vessels,ports` restricts the response to the listed datasets (comma-separated,
   case-sensitive canonical identifiers only; an unsupported or empty value returns `400`).
@@ -405,7 +405,13 @@ Metric names (all prefixed `reference_data_`): `http_requests_total`,
 `refresh_failures_total`, `refresh_changed_datasets_total`,
 `validation_upload_duration_ms`, `validation_upload_failures_total`,
 `collection_replacement_duration_ms`, `collection_replacement_failures_total`,
-`persistence_operation_duration_ms`, `persistence_failures_total`, `readiness` (gauge, `1`/`0`).
+`persistence_operation_duration_ms`, `persistence_failures_total`,
+`user_profile_service_request_duration_ms`, `user_profile_service_failures_total`,
+`user_role_cache_lookups_total`, `role_definitions_cache_lookups_total`,
+`entra_metadata_refresh_total`, `readiness` (gauge, `1`/`0`). Authentication and
+authorization success/denial/error-code visibility is already covered per-route by
+`http_requests_total`/`http_request_duration_ms` (`status_code` `401`/`403`/`503`/`200`), so no
+separate authentication/authorization counters duplicate that signal.
 
 **Allowed dimension keys** (enforced centrally, not trusted per call site): `route`, `method`,
 `status_code`, `dataset`, `view`, `operation`, `result`, `failure_stage`, `error_code`, `trigger`.
@@ -445,14 +451,18 @@ hardening review.
 
 ### Authentication and permission model
 
-All write operations and the manifest/collection read APIs require a `Bearer` token validated by
-the existing Authentication Service integration (`reference-data.read` / `reference-data.write`,
-checked via exact-match only — no substring or implicit matching). Authentication fails **closed**:
-a missing token, an invalid/expired token, a malformed Authentication Service response, or an
-unavailable Authentication Service all result in a rejected request (`401`/`403`/`503`), never a
-partially-trusted one. Only the Validation Module calls the Authentication Service. Health and
-readiness endpoints remain unauthenticated by design (platform health-probe convention) and never
-expose reference data.
+All write operations and the manifest/collection read APIs require a `Bearer` token: a Microsoft
+Entra External ID access token, validated against the tenant's OpenID Connect discovery metadata
+and published signing keys (issuer, audience, signature, expiry/not-before, and an allowlisted
+signing algorithm — never `alg: none`). The resulting actor must then hold the exact required role
+(`reference-data.read` for reads, `data-admin` for writes — checked via exact-match only against
+roles and role definitions returned by the User Profile Service, no substring or implicit
+matching). Authentication and authorization fail **closed**: a missing token, an invalid/expired
+token, an unknown signing key, a malformed User Profile Service response, or an unavailable Entra
+metadata/User Profile Service dependency all result in a rejected request
+(`401`/`403`/`503`), never a partially-trusted one. Only the Validation Module calls the concrete
+Entra and User Profile Service clients. Health and readiness endpoints remain unauthenticated by
+design (platform health-probe convention) and never expose reference data.
 
 ### Sensitive-data redaction
 
@@ -462,8 +472,8 @@ environment redacts the entire `req`/`res`/`responseTime` objects (see
 [Structured logging](#structured-logging)). Error responses never include stack traces, raw
 Joi/Boom internals, or raw AWS SDK errors (see
 [`map-error-to-response.js`](./src/common/helpers/api/map-error-to-response.js)).
-`GET /health/dependencies` never exposes bucket names, object keys, or Authentication Service URLs
-(see [Health, readiness, and dependency status](#health-readiness-and-dependency-status)).
+`GET /health/dependencies` never exposes bucket names, object keys, or Entra/User Profile Service
+URLs (see [Health, readiness, and dependency status](#health-readiness-and-dependency-status)).
 
 ### Input and upload limits
 
@@ -497,7 +507,7 @@ exists anywhere in the service.
 ### Persistence and authentication boundaries
 
 Only the Persistence Module imports the AWS S3 SDK or talks to S3/Floci; only the Validation Module
-calls the Authentication Service — both enforced automatically by
+imports the concrete Entra and User Profile Service clients — both enforced automatically by
 [`architecture-boundaries.test.js`](./src/architecture-boundaries.test.js). Validation-only uploads
 (`?validateOnly=true`) never persist, never update the manifest, and never replace the in-memory
 active collection. `map-ports` remains derived from `ports` and can never be uploaded or persisted
@@ -513,7 +523,7 @@ see [Deterministic local seed data and bootstrap](#deterministic-local-seed-data
 
 See [Health, readiness, and dependency status](#health-readiness-and-dependency-status): only a
 small, fixed status enum, counts, and timestamps are ever returned — never raw dependency errors,
-bucket/object identifiers, or Authentication Service URLs.
+bucket/object identifiers, or Entra/User Profile Service URLs.
 
 ### Security headers and CORS
 
@@ -568,7 +578,7 @@ flowchart LR
     Controller --> Validation["Validation Module"]
     Controller --> Query["Query Module"]
     Controller --> Command["Command Module"]
-    Validation -->|authenticate/authorise| Auth["Authentication Service"]
+    Validation -->|authenticate/authorise| Auth["Entra External ID /\nUser Profile Service"]
     Command --> Normalisation["Data Normalisation Module"]
     Command --> Persistence["Persistence Module"]
     Query --> Store["In-Memory Data Store"]
@@ -577,8 +587,8 @@ flowchart LR
     Persistence -->|only component that talks to S3| S3[("S3 / Floci\nreference-data bucket")]
 ```
 
-Only the Persistence Module accesses S3/Floci; only the Validation Module calls the Authentication
-Service (both enforced by [`architecture-boundaries.test.js`](./src/architecture-boundaries.test.js)).
+Only the Persistence Module accesses S3/Floci; only the Validation Module calls the Entra and
+User Profile Service clients (both enforced by [`architecture-boundaries.test.js`](./src/architecture-boundaries.test.js)).
 Read APIs (Query Module) only ever read process-local in-memory state — never S3/Floci directly.
 Startup hydration (Cache Refresh Module) rebuilds that in-memory state from the active manifest;
 periodic refresh later detects and loads only changed collections. The active manifest object in
@@ -858,9 +868,6 @@ test:floci`) and the end-to-end suite (`npm run test:e2e`) are deliberately **mi
 - **No machine-readable API contract (OpenAPI) exists yet.** [docs/api-reference.md](./docs/api-reference.md)
   is the authoritative human-readable contract; generating and maintaining an accurate OpenAPI 3.1
   document for every route/schema is deferred future work.
-- **The Authentication Service contract is provisional.** No real Authentication Service contract
-  has been confirmed; the implemented HTTP client assumes a specific request/response shape
-  (documented in [Security](#security)) pending confirmation of the real contract.
 - **No explicit maximum item/feature/coordinate count** on uploaded collections beyond the overall
   `REFERENCE_DATA_MAX_UPLOAD_BYTES` byte-size limit — deferred pending an owner decision, since
   adding one would be a canonical-schema/business-rule change.

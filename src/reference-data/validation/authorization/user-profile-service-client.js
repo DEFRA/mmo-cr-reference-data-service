@@ -6,6 +6,34 @@
 // cannot distinguish "the user has no roles" from "the service lied to us"
 // without that validation.
 
+import {
+  recordCounter,
+  recordDuration,
+  METRIC_NAMES
+} from '#/common/helpers/observability/metrics.js'
+
+const OPERATION_USER_ROLES = 'user-roles'
+const OPERATION_ROLE_DEFINITIONS = 'role-definitions'
+
+// Records request duration and failure counts for each UPS operation, so a
+// degrading User Profile Service is visible in metrics (PRD section 18.2)
+// without this module having to know how its caller logs or reports errors.
+function recordUpsOutcome(operation, startedAt, result) {
+  const dimensions = { operation }
+  recordDuration(
+    METRIC_NAMES.USER_PROFILE_SERVICE_REQUEST_DURATION_MS,
+    Date.now() - startedAt,
+    dimensions
+  )
+  if (!result.ok) {
+    recordCounter(
+      METRIC_NAMES.USER_PROFILE_SERVICE_FAILURES_TOTAL,
+      1,
+      dimensions
+    )
+  }
+}
+
 const HTTP_STATUS_BAD_GATEWAY = 502
 const HTTP_STATUS_SERVICE_UNAVAILABLE = 503
 const HTTP_STATUS_GATEWAY_TIMEOUT = 504
@@ -183,15 +211,20 @@ export function createUserProfileServiceClient({
       '{entraObjectId}',
       encodeURIComponent(entraObjectId)
     )
+    const startedAt = Date.now()
     const result = await requestWithRetry(options, { url, correlationId })
     if (!result.ok) {
+      recordUpsOutcome(OPERATION_USER_ROLES, startedAt, result)
       return result
     }
 
     const parsed = parseUserRolesBody(result.body, entraObjectId)
     if (!parsed) {
-      return unavailable(MALFORMED_RESPONSE_MESSAGE)
+      const outcome = unavailable(MALFORMED_RESPONSE_MESSAGE)
+      recordUpsOutcome(OPERATION_USER_ROLES, startedAt, outcome)
+      return outcome
     }
+    recordUpsOutcome(OPERATION_USER_ROLES, startedAt, { ok: true })
     return { ok: true, roles: parsed.roles }
   }
 
@@ -200,18 +233,23 @@ export function createUserProfileServiceClient({
       return unavailable('User Profile Service is not configured.')
     }
 
+    const startedAt = Date.now()
     const result = await requestWithRetry(options, {
       url: roleDefinitionsUrl,
       correlationId
     })
     if (!result.ok) {
+      recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, result)
       return result
     }
 
     const parsed = parseRoleDefinitionsBody(result.body, serviceId)
     if (!parsed) {
-      return unavailable(MALFORMED_RESPONSE_MESSAGE)
+      const outcome = unavailable(MALFORMED_RESPONSE_MESSAGE)
+      recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, outcome)
+      return outcome
     }
+    recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, { ok: true })
     return { ok: true, definitionsByRoleId: parsed.definitionsByRoleId }
   }
 

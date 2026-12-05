@@ -1,6 +1,16 @@
 /* global fetchMock */
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { SignJWT, exportJWK, generateKeyPair } from 'jose'
+
+vi.mock('#/common/helpers/observability/metrics.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    recordCounter: vi.fn(),
+    recordDuration: vi.fn(),
+    recordGauge: vi.fn()
+  }
+})
 
 import { createEntraMetadataResolver } from './entra-metadata-resolver.js'
 
@@ -159,5 +169,50 @@ describe('#createEntraMetadataResolver signing-key caching and rotation', () => 
     )
     expect(resolvedKey).toBeDefined()
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('#createEntraMetadataResolver metadata refresh metrics', () => {
+  test('records a success result for a successful metadata refresh', async () => {
+    const { recordCounter } =
+      await import('#/common/helpers/observability/metrics.js')
+    recordCounter.mockClear()
+    mockMetadataDocument()
+    mockJwksDocument([])
+    const resolver = createEntraMetadataResolver({
+      metadataUrl: METADATA_URL,
+      requestTimeoutMs: 100,
+      metadataRefreshIntervalSeconds: 3600,
+      minimumRefreshIntervalSeconds: 60
+    })
+
+    await resolver.getKeyResolver()
+
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_entra_metadata_refresh_total',
+      1,
+      { result: 'success' }
+    )
+  })
+
+  test('records a failure result for a non-OK metadata response', async () => {
+    const { recordCounter } =
+      await import('#/common/helpers/observability/metrics.js')
+    recordCounter.mockClear()
+    fetchMock.mockResponseOnce('', { status: 503 })
+    const resolver = createEntraMetadataResolver({
+      metadataUrl: METADATA_URL,
+      requestTimeoutMs: 100,
+      metadataRefreshIntervalSeconds: 3600,
+      minimumRefreshIntervalSeconds: 60
+    })
+
+    await expect(resolver.getKeyResolver()).rejects.toThrow(/status 503/)
+
+    expect(recordCounter).toHaveBeenCalledWith(
+      'reference_data_entra_metadata_refresh_total',
+      1,
+      { result: 'failure' }
+    )
   })
 })
