@@ -1,7 +1,6 @@
 // HTTP client for the existing User Profile Service user-role and role-definition
-// endpoints (PRD section 12.5-12.6). Follows the same fetch/timeout/retry
-// conventions as `../authentication/http-authentication-client.js`. Constructing
-// this client performs no network call. Every response is strictly validated
+// endpoints (PRD section 12.5-12.6). Constructing this client performs no network
+// call. Every response is strictly validated
 // before use; a malformed, mismatched, or unreachable response is always reported
 // as `unavailable` (never silently treated as authorised or denied), since we
 // cannot distinguish "the user has no roles" from "the service lied to us"

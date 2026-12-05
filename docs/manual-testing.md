@@ -54,59 +54,58 @@ Copy [.env.sample](../.env.sample) to `.env` at the repository root, then change
 below — everything else in `.env.sample` already matches Floci/local defaults and doesn't need to
 change:
 
-| Variable                     | `.env.sample` value             | Change to (manual testing) | Why                                                                                                                                                       |
-| ---------------------------- | ------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AWS_ACCESS_KEY_ID`          | `required`                      | `test`                     | Floci accepts any static credential; `test` matches [compose/aws.env](../compose/aws.env)                                                                 |
-| `AWS_SECRET_ACCESS_KEY`      | `required`                      | `test`                     | Same as above                                                                                                                                             |
-| `AUTHENTICATION_SERVICE_URL` | _(empty)_                       | `http://localhost:4599`    | Must point at the local auth stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails |
-| `AWS_ENDPOINT_URL`           | `http://localhost:4566`         | _(no change)_              | Matches Floci's exposed port in [compose.yml](../compose.yml)                                                                                             |
-| `S3_FORCE_PATH_STYLE`        | `true`                          | _(no change)_              | Required by Floci                                                                                                                                         |
-| `AWS_REGION`                 | `eu-west-2`                     | _(no change)_              | Matches `compose/aws.env`                                                                                                                                 |
-| `REFERENCE_DATA_BUCKET`      | `mmo-cr-reference-data-service` | _(no change)_              | Matches the default the `floci:*`/bootstrap scripts use                                                                                                   |
-| `PORT` / `HOST`              | `3001` / `0.0.0.0`              | _(no change)_              | Matches `npm run dev` and the `$BASE_URL` used throughout this document                                                                                   |
-| Everything else              | defaults                        | _(no change)_              | `LOG_*`, `REFERENCE_DATA_REFRESH_*`, `HEALTH_*`, `METRICS_ENABLED`, `AUDIT_ENABLED` are all fine as-is                                                    |
+| Variable                                                                                                  | `.env.sample` value             | Change to (manual testing)        | Why                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AWS_ACCESS_KEY_ID`                                                                                       | `required`                      | `test`                            | Floci accepts any static credential; `test` matches [compose/aws.env](../compose/aws.env)                                                                                            |
+| `AWS_SECRET_ACCESS_KEY`                                                                                   | `required`                      | `test`                            | Same as above                                                                                                                                                                        |
+| `ENTRA_ISSUER`, `ENTRA_AUDIENCE`, `ENTRA_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`                        | _(empty)_                       | values printed by the stub script | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                         |
+| `AUTHORIZATION_SERVICE_ID`, `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`, `AUTHORIZATION_ROLE_DEFINITIONS_URL` | _(empty)_                       | values printed by the stub script | Must point at the local User Profile Service stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authorization check fails closed (503) |
+| `AWS_ENDPOINT_URL`                                                                                        | `http://localhost:4566`         | _(no change)_                     | Matches Floci's exposed port in [compose.yml](../compose.yml)                                                                                                                        |
+| `S3_FORCE_PATH_STYLE`                                                                                     | `true`                          | _(no change)_                     | Required by Floci                                                                                                                                                                    |
+| `AWS_REGION`                                                                                              | `eu-west-2`                     | _(no change)_                     | Matches `compose/aws.env`                                                                                                                                                            |
+| `REFERENCE_DATA_BUCKET`                                                                                   | `mmo-cr-reference-data-service` | _(no change)_                     | Matches the default the `floci:*`/bootstrap scripts use                                                                                                                              |
+| `PORT` / `HOST`                                                                                           | `3001` / `0.0.0.0`              | _(no change)_                     | Matches `npm run dev` and the `$BASE_URL` used throughout this document                                                                                                              |
+| Everything else                                                                                           | defaults                        | _(no change)_                     | `LOG_*`, `REFERENCE_DATA_REFRESH_*`, `HEALTH_*`, `METRICS_ENABLED`, `AUDIT_ENABLED` are all fine as-is                                                                               |
 
 `node --env-file-if-exists=.env` (used by `npm run dev`/`server:watch`) picks up `.env`
 automatically — no extra flag or export needed once it's in place.
 
 ## 2. Start a local authentication stub (required for authenticated routes)
 
-Every route except `/health*` requires a `Bearer` token validated against
-`AUTHENTICATION_SERVICE_URL` (`POST {url}/validate`) — there is no built-in auth bypass. For
-manual local testing, run a tiny stub server implementing that same contract with three fixed
-tokens (read, write, no-permission), then point the app at it and restart:
+Every route except `/health*` requires a `Bearer` token issued by Microsoft Entra External ID and
+validated against the real Entra OIDC discovery/JWKS endpoint, plus a role granted by the real
+User Profile Service (`/user-roles`/`/role-definitions`) — there is no built-in auth bypass. For
+manual local testing, run the committed companion script, which starts both stub servers (serving
+the same real contracts [`src/e2e/reference-data-service.e2e.test.js`](../src/e2e/reference-data-service.e2e.test.js)
+exercises), signs three real RS256 JWTs for a reader/writer/no-permission identity, and prints the
+exact `export` lines needed:
 
 ```bash
-# 2a. In a separate terminal: start the stub auth server on port 4599
-node --input-type=module -e "
-import { createServer } from 'node:http'
-const IDENTITIES = {
-  'read-token': { actorId: 'local-reader', permissions: ['reference-data.read'] },
-  'write-token': { actorId: 'local-writer', permissions: ['reference-data.read', 'reference-data.write'] },
-  'no-permission-token': { actorId: 'local-none', permissions: [] }
-}
-createServer((req, res) => {
-  if (req.method !== 'POST' || req.url !== '/validate') { res.writeHead(404).end(); return }
-  const auth = req.headers.authorization ?? ''
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null
-  const identity = token ? IDENTITIES[token] : undefined
-  if (!identity) { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ message: 'invalid token' })); return }
-  res.writeHead(200, { 'content-type': 'application/json' })
-  res.end(JSON.stringify(identity))
-}).listen(4599, () => console.log('auth stub listening on 4599'))
-"
+# 2a. In a separate terminal: start both stub servers and print the exports below
+node docs/manual-testing-auth-stub.mjs
+```
 
-# 2b. In the terminal where the app runs: point it at the stub and (re)start
-export AUTHENTICATION_SERVICE_URL=http://localhost:4599
+```bash
+# 2b. In the terminal where the app runs: paste the printed exports, then (re)start
+export ENTRA_ISSUER=https://login.example.com/manual-testing-tenant/v2.0
+export ENTRA_AUDIENCE=api://manual-testing-reference-data-service
+export ENTRA_OIDC_METADATA_URL=http://localhost:4598/.well-known/openid-configuration
+export ENTRA_USER_ID_CLAIM=oid
+export AUTHORIZATION_SERVICE_ID=reference-data-service
+export AUTHORIZATION_USER_ROLES_URL_TEMPLATE=http://localhost:4599/user-roles/{entraObjectId}
+export AUTHORIZATION_ROLE_DEFINITIONS_URL=http://localhost:4599/role-definitions
 npm run dev
 ```
 
-Export the three tokens once per terminal session so the commands below can reuse them:
+The script also prints `READ_TOKEN`/`WRITE_TOKEN`/`NO_PERMISSION_TOKEN` exports (real signed
+JWTs, not opaque strings) and a `BASE_URL` export — paste those into the same terminal used for
+the `curl` commands below:
 
 ```bash
-export READ_TOKEN=read-token
-export WRITE_TOKEN=write-token
-export NO_PERMISSION_TOKEN=no-permission-token
+# (copied from the script's output — yours will differ on every run)
+export READ_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export WRITE_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export NO_PERMISSION_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export BASE_URL=http://localhost:3001
 ```
 
@@ -449,7 +448,7 @@ curl -s "$BASE_URL/api/v1/reference-data/map/statistical-areas?bbox=-6,49,-3,51"
 ## 15. Shut everything down
 
 ```bash
-# Stop the app with Ctrl+C in its terminal, then:
+# Stop the app with Ctrl+C in its terminal, and the stub servers with Ctrl+C in theirs, then:
 npm run floci:down
 
 # Or, to also wipe persisted Floci state:

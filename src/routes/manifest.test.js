@@ -34,17 +34,37 @@ const VALID_MANIFEST_RESULT = {
   }
 }
 
-function createStubAuthenticationClient({ tokens = {} } = {}) {
+function createStubSecurity({ actorsByToken = {} } = {}) {
   return {
-    authenticate: async ({ token }) => {
-      const outcome = tokens[token]
-      if (!outcome) {
-        return {
-          authenticated: false,
-          failure: { code: 'unauthorized', message: 'invalid token' }
+    tokenAuthenticator: {
+      authenticate: async ({ authorizationHeader }) => {
+        const token =
+          typeof authorizationHeader === 'string' &&
+          authorizationHeader.startsWith('Bearer ')
+            ? authorizationHeader.slice('Bearer '.length)
+            : null
+        const actor = token ? actorsByToken[token] : undefined
+        if (!actor) {
+          return {
+            authenticated: false,
+            failure: { code: 'unauthorized', message: 'invalid token' }
+          }
         }
+        return { authenticated: true, actor }
       }
-      return { authenticated: true, actor: outcome }
+    },
+    roleAuthorizationService: {
+      authorizeRole: async ({ actorId, requiredRoleId }) => {
+        const actor = Object.values(actorsByToken).find(
+          (candidate) => candidate.actorId === actorId
+        )
+        if (actor?.roles?.includes(requiredRoleId)) {
+          return { authorised: true }
+        }
+        const error = new Error('forbidden')
+        error.code = 'forbidden'
+        throw error
+      }
     }
   }
 }
@@ -77,15 +97,15 @@ function createStubQuery({ manifestResult, unavailable = false } = {}) {
 }
 
 async function buildTestServer({
-  authenticationClient = createStubAuthenticationClient({
-    tokens: {
-      'read-token': { actorId: 'actor-1', permissions: ['reference-data.read'] }
+  security = createStubSecurity({
+    actorsByToken: {
+      'read-token': { actorId: 'actor-1', roles: ['reference-data.read'] }
     }
   }),
   query = createStubQuery({ manifestResult: VALID_MANIFEST_RESULT })
 } = {}) {
   const server = await createServer()
-  const { handler } = createManifestController({ query, authenticationClient })
+  const { handler } = createManifestController({ query, security })
   server.route([{ method: 'GET', path: MANIFEST_ROUTE_PATH, handler }])
   await server.initialize()
   return server
@@ -176,8 +196,8 @@ describe('#manifestRoute', () => {
 
   test('a token lacking read permission returns 403', async () => {
     server = await buildTestServer({
-      authenticationClient: createStubAuthenticationClient({
-        tokens: { 'write-only-token': { actorId: 'a', permissions: [] } }
+      security: createStubSecurity({
+        actorsByToken: { 'write-only-token': { actorId: 'a', roles: [] } }
       })
     })
 

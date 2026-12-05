@@ -44,10 +44,6 @@ describe('#config', () => {
     expect(config.get('health.dependencyProbeTimeoutMs')).toBe(2000)
     expect(config.get('observability.metricsEnabled')).toBe(false)
     expect(config.get('observability.auditEnabled')).toBe(false)
-    expect(config.get('authentication.serviceUrl')).toBeNull()
-    expect(config.get('authentication.timeoutMs')).toBe(2000)
-    expect(config.get('authentication.retryCount')).toBe(1)
-    expect(config.get('authentication.retryDelayMs')).toBe(100)
     expect(config.get('entra.issuer')).toBeNull()
     expect(config.get('entra.audience')).toBeNull()
     expect(config.get('entra.metadataUrl')).toBeNull()
@@ -73,7 +69,7 @@ describe('#config', () => {
   test('loads valid deployed-style configuration without a custom AWS endpoint', async () => {
     process.env.AWS_REGION = 'eu-west-1'
     process.env.REFERENCE_DATA_BUCKET = 'mmo-cr-reference-data-prod'
-    process.env.AUTHENTICATION_SERVICE_URL = 'https://auth.internal.example'
+    process.env.ENTRA_ISSUER = 'https://login.example.com/tenant-id/v2.0'
 
     const config = await loadConfig()
 
@@ -82,8 +78,8 @@ describe('#config', () => {
     expect(config.get('referenceData.bucket')).toBe(
       'mmo-cr-reference-data-prod'
     )
-    expect(config.get('authentication.serviceUrl')).toBe(
-      'https://auth.internal.example'
+    expect(config.get('entra.issuer')).toBe(
+      'https://login.example.com/tenant-id/v2.0'
     )
   })
 

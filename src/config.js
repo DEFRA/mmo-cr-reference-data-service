@@ -211,38 +211,10 @@ export const config = convict({
       env: 'AUDIT_ENABLED'
     }
   },
-  authentication: {
-    serviceUrl: {
-      doc: 'Base URL of the Authentication Service. Only consumed by the Validation Module.',
-      format: convictValidateOptionalUrl.name,
-      nullable: true,
-      default: null,
-      env: 'AUTHENTICATION_SERVICE_URL'
-    },
-    timeoutMs: {
-      doc: 'Timeout in milliseconds for Authentication Service token-validation requests',
-      format: convictValidatePositiveInteger.name,
-      default: 2000,
-      env: 'AUTHENTICATION_SERVICE_TIMEOUT_MS'
-    },
-    retryCount: {
-      doc: 'Number of bounded retries for approved transient Authentication Service failures',
-      format: convictValidateNonNegativeInteger.name,
-      default: 1,
-      env: 'AUTHENTICATION_SERVICE_RETRY_COUNT'
-    },
-    retryDelayMs: {
-      doc: 'Delay in milliseconds between bounded Authentication Service retries',
-      format: convictValidateNonNegativeInteger.name,
-      default: 100,
-      env: 'AUTHENTICATION_SERVICE_RETRY_DELAY_MS'
-    }
-  },
-  // Not yet enforced at runtime (Step 02 of the Entra External ID / User Profile
-  // Service integration): every field is optional so existing environments are
-  // unaffected. Values are format-validated at startup when present, the same as
-  // every other config field. Enforcement (readiness-blocking on invalid/missing
-  // mandatory values) is introduced once token validation is implemented.
+  // Every field is optional at the config layer so convict can still start with no
+  // Entra configuration present (e.g. a not-yet-provisioned environment), but every
+  // protected endpoint now enforces Entra token authentication at runtime (Step 05):
+  // a missing/invalid value causes every authentication attempt to fail closed.
   entra: {
     issuer: {
       doc: 'Expected Microsoft Entra External ID token issuer (iss claim). Required before Entra authentication can be enabled.',

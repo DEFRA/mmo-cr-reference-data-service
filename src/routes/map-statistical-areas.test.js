@@ -5,7 +5,7 @@ import { createCollectionQueryService } from '#/reference-data/query/collection-
 import { mapStatisticalAreasQueryConfiguration } from '#/reference-data/query/map-statistical-areas-query-configuration.js'
 import { createGeoJsonCollectionRouteController } from '#/reference-data/controller/geojson-collection-route-controller.js'
 import {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildCollectionRouteTestServer,
   registerServerTeardown,
   injectAuthenticatedGet
@@ -52,7 +52,7 @@ async function buildTestServer(features = [buildFeature()]) {
     createGeoJsonCollectionRouteController({
       config: mapStatisticalAreasQueryConfiguration,
       query,
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
   return buildCollectionRouteTestServer({

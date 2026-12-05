@@ -3,7 +3,7 @@ import { createCollectionRouteController } from '#/reference-data/controller/col
 import { query } from '#/reference-data/query/index.js'
 import { speciesQueryConfiguration } from '#/reference-data/query/species-query-configuration.js'
 import { parseAcceptLanguageTag } from '#/reference-data/query/species-accept-language.js'
-import { authenticationClient } from '#/reference-data/validation/index.js'
+import { security } from '#/reference-data/validation/index.js'
 import { DATASETS } from '#/common/domain/datasets.js'
 
 function getProjectionContext(request) {
@@ -19,7 +19,7 @@ export { getProjectionContext }
 const { collectionHandler, itemHandler } = createCollectionRouteController({
   config: speciesQueryConfiguration,
   query,
-  authenticationClient,
+  security,
   getProjectionContext
 })
 

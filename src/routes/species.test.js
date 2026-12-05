@@ -6,7 +6,7 @@ import { speciesQueryConfiguration } from '#/reference-data/query/species-query-
 import { createCollectionRouteController } from '#/reference-data/controller/collection-route-controller.js'
 import { getProjectionContext } from '#/routes/species.js'
 import {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildCollectionRouteTestServer,
   registerServerTeardown,
   injectAuthenticatedGet
@@ -42,7 +42,7 @@ async function buildTestServer(species = [buildSpecies()]) {
   const { collectionHandler, itemHandler } = createCollectionRouteController({
     config: speciesQueryConfiguration,
     query,
-    authenticationClient: createStubAuthenticationClient(),
+    security: createStubSecurity(),
     getProjectionContext
   })
 

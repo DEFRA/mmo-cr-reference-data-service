@@ -14,6 +14,10 @@ export const dependencyStatusService = createDependencyStatusService({
   persistence,
   cacheRefresh,
   mandatoryDatasetCount: config.get('referenceData.mandatoryDatasets').length,
-  authenticationServiceUrl: config.get('authentication.serviceUrl'),
+  // The mock Authentication Service dependency was retired in Step 05 (replaced by
+  // Entra External ID + the User Profile Service); there is no longer a dependency
+  // URL to probe here, so this entry always reports `disabled`, preserving the
+  // existing `/health/dependencies` response shape without inventing a new probe.
+  authenticationServiceUrl: null,
   probeTimeoutMs: config.get('health.dependencyProbeTimeoutMs')
 })

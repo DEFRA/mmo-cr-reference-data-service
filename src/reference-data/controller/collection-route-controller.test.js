@@ -17,8 +17,11 @@ const CONFIG = { dataset: 'vessels' }
 
 describe('#createCollectionRouteController collectionHandler', () => {
   test('returns 200 with the collection body', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const query = {
       queryCollection: vi.fn(() => ({
@@ -32,7 +35,7 @@ describe('#createCollectionRouteController collectionHandler', () => {
     const { collectionHandler } = createCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -52,8 +55,11 @@ describe('#createCollectionRouteController collectionHandler', () => {
   })
 
   test('returns 304 when ETag matches', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const query = {
       queryCollection: vi.fn(() => ({
@@ -67,7 +73,7 @@ describe('#createCollectionRouteController collectionHandler', () => {
     const { collectionHandler } = createCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -81,17 +87,20 @@ describe('#createCollectionRouteController collectionHandler', () => {
   })
 
   test('throws unauthorized without a token', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => ({
-        authenticated: false,
-        failure: { code: 'unauthorized', message: 'no token' }
-      }))
+    const security = {
+      tokenAuthenticator: {
+        authenticate: vi.fn(async () => ({
+          authenticated: false,
+          failure: { code: 'unauthorized', message: 'no token' }
+        }))
+      },
+      roleAuthorizationService: { authorizeRole: vi.fn() }
     }
     const query = { queryCollection: vi.fn() }
     const { collectionHandler } = createCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
@@ -104,8 +113,11 @@ describe('#createCollectionRouteController collectionHandler', () => {
 
 describe('#createCollectionRouteController itemHandler', () => {
   test('returns 200 with the item body directly', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const query = {
       getItemById: vi.fn(() => ({ etag: '"e1"', item: { id: 'x', name: 'X' } }))
@@ -113,7 +125,7 @@ describe('#createCollectionRouteController itemHandler', () => {
     const { itemHandler } = createCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -127,8 +139,11 @@ describe('#createCollectionRouteController itemHandler', () => {
   })
 
   test('propagates reference_item_not_found', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const notFound = Object.assign(new Error('missing'), {
       code: 'reference_item_not_found'
@@ -141,7 +156,7 @@ describe('#createCollectionRouteController itemHandler', () => {
     const { itemHandler } = createCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
