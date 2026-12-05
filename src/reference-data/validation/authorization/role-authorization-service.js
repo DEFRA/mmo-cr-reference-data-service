@@ -1,0 +1,168 @@
+// Orchestrates User Profile Service-backed role authorization (PRD sections
+// 12.5-12.7): resolves and validates the Reference Data Service role-definitions
+// catalogue and the authenticated actor's assigned roles (cache-first, with
+// bounded in-process caching and deduplicated concurrent refreshes), then
+// evaluates whether the actor holds a specific required role.
+//
+// This component is deliberately standalone: it is not yet invoked from any
+// controller or endpoint (that wiring, including the `data-admin` master-file
+// upload check, is Step 05). It never trusts role claims from the token or
+// caller input — every role comes from a freshly resolved or still-valid cached
+// User Profile Service response.
+
+import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
+
+function raiseAuthorizationError(code, message) {
+  const error = new Error(message)
+  error.code = code
+  error.retryable =
+    code === SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE
+  throw error
+}
+
+// Resolves the role-definitions catalogue: cache-first, with concurrent-refresh
+// deduplication and a stale-but-within-grace resilience fallback on failure.
+function createDefinitionsResolver({ client, cache, reportFailure }) {
+  let inFlight = null
+
+  return async function resolveDefinitions(correlationId) {
+    const cached = cache.get()
+    if (cached && !cached.isStale) {
+      return cached.definitionsByRoleId
+    }
+
+    if (!inFlight) {
+      inFlight = client.getRoleDefinitions({ correlationId }).finally(() => {
+        inFlight = null
+      })
+    }
+
+    const result = await inFlight
+    if (result.ok) {
+      cache.set(result.definitionsByRoleId)
+      return result.definitionsByRoleId
+    }
+
+    reportFailure('role-definitions', result.code, correlationId)
+    // A stale-but-within-grace entry remains usable as a resilience fallback;
+    // an absent/expired-beyond-grace entry leaves nothing usable.
+    return cached ? cached.definitionsByRoleId : null
+  }
+}
+
+// Resolves an actor's assigned roles: cache-first, with concurrent-refresh
+// deduplication per actor. No staleness grace — per-user role assignments can
+// change at any time, so a failed refresh never falls back to expired data.
+function createUserRolesResolver({ client, cache, reportFailure }) {
+  const inFlight = new Map()
+
+  return async function resolveUserRoles(entraObjectId, correlationId) {
+    const cached = cache.get(entraObjectId)
+    if (cached) {
+      return cached
+    }
+
+    if (!inFlight.has(entraObjectId)) {
+      const promise = client
+        .getUserRoles({ entraObjectId, correlationId })
+        .finally(() => {
+          inFlight.delete(entraObjectId)
+        })
+      inFlight.set(entraObjectId, promise)
+    }
+
+    const result = await inFlight.get(entraObjectId)
+    if (!result.ok) {
+      reportFailure('user-roles', result.code, correlationId)
+      return null // no staleness grace for per-user role assignments
+    }
+
+    cache.set(entraObjectId, result.roles)
+    return result.roles
+  }
+}
+
+/**
+ * @param {Object} dependencies
+ * @param {ReturnType<import('./user-profile-service-client.js').createUserProfileServiceClient>} dependencies.client
+ * @param {ReturnType<import('./role-definitions-cache.js').createRoleDefinitionsCache>} dependencies.roleDefinitionsCache
+ * @param {ReturnType<import('./user-role-cache.js').createUserRoleCache>} dependencies.userRoleCache
+ * @param {(event: {stage: string, code: string, correlationId?: string}) => void} [dependencies.onFailure]
+ *   Safe, structured failure hook for logging. Never receives tokens or raw
+ *   User Profile Service response bodies.
+ */
+export function createRoleAuthorizationService({
+  client,
+  roleDefinitionsCache,
+  userRoleCache,
+  onFailure
+} = {}) {
+  function reportFailure(stage, code, correlationId) {
+    onFailure?.({ stage, code, correlationId })
+  }
+
+  const resolveDefinitions = createDefinitionsResolver({
+    client,
+    cache: roleDefinitionsCache,
+    reportFailure
+  })
+  const resolveUserRoles = createUserRolesResolver({
+    client,
+    cache: userRoleCache,
+    reportFailure
+  })
+
+  /**
+   * Resolves whether the actor identified by `actorId` (the validated Entra
+   * identifier) holds `requiredRoleId`, throwing the shared service-error model:
+   * `forbidden` (403) for an authenticated-but-unauthorised actor, an unknown
+   * role, or an unknown user; `authorization_service_unavailable` (503) only
+   * when required dependency data cannot be resolved from any usable cache or
+   * live call.
+   * @returns {Promise<{authorised: true, correlationId?: string}>}
+   */
+  async function authorizeRole({
+    actorId,
+    requiredRoleId,
+    correlationId
+  } = {}) {
+    if (!actorId || !requiredRoleId) {
+      raiseAuthorizationError(
+        SERVICE_ERROR_CODES.FORBIDDEN,
+        'Authorization requires an authenticated actor and a required role.'
+      )
+    }
+
+    const definitionsByRoleId = await resolveDefinitions(correlationId)
+    if (!definitionsByRoleId) {
+      raiseAuthorizationError(
+        SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
+        'Authorization data is unavailable.'
+      )
+    }
+    if (!definitionsByRoleId.has(requiredRoleId)) {
+      raiseAuthorizationError(
+        SERVICE_ERROR_CODES.FORBIDDEN,
+        'The actor does not hold the required role.'
+      )
+    }
+
+    const roles = await resolveUserRoles(actorId, correlationId)
+    if (!roles) {
+      raiseAuthorizationError(
+        SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
+        'Authorization data is unavailable.'
+      )
+    }
+    if (!roles.includes(requiredRoleId)) {
+      raiseAuthorizationError(
+        SERVICE_ERROR_CODES.FORBIDDEN,
+        'The actor does not hold the required role.'
+      )
+    }
+
+    return { authorised: true, correlationId }
+  }
+
+  return { authorizeRole }
+}

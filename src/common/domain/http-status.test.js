@@ -14,6 +14,7 @@ describe('#getHttpStatusForErrorCode', () => {
     ['unsupported_media_type', HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE],
     ['schema_validation_failed', HTTP_STATUS.UNPROCESSABLE_ENTITY],
     ['authentication_service_unavailable', HTTP_STATUS.SERVICE_UNAVAILABLE],
+    ['authorization_service_unavailable', HTTP_STATUS.SERVICE_UNAVAILABLE],
     ['internal_error', HTTP_STATUS.INTERNAL_SERVER_ERROR]
   ])('maps %s to %i', (code, expected) => {
     expect(getHttpStatusForErrorCode(code)).toBe(expected)
