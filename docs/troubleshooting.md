@@ -110,16 +110,27 @@ The AWS S3-compatible endpoint differs depending on where the process runs:
 A `dev` process started on the host using the container endpoint (`floci:4566`) will fail DNS
 resolution — use `localhost:4566` instead.
 
-## Authentication Service unavailable
+## Authentication/authorization unavailable
 
-**Symptom**: every authenticated route returns `503 authentication_service_unavailable`.
+**Symptom**: every authenticated route returns `401 unauthorized` (Entra token validation
+failed) or `503 authorization_service_unavailable` (the User Profile Service could not be
+reached).
 
-The client applies a bounded timeout (`AUTHENTICATION_SERVICE_TIMEOUT_MS`, default 2000ms) and a
-small number of bounded retries (`AUTHENTICATION_SERVICE_RETRY_COUNT`, default 1) only for
-retryable statuses (`502`/`503`/`504`). Confirm `AUTHENTICATION_SERVICE_URL` is set and reachable.
-Locally, no real Authentication Service exists — see the provisional contract documented in
-[README § Security](../README.md#security) and use a local stub (as the `test:e2e` suite does) when
-exercising authenticated routes without a real Authentication Service.
+Entra metadata/signing-key requests apply a bounded timeout (`ENTRA_REQUEST_TIMEOUT_MS`,
+default 2000ms). Confirm `ENTRA_ISSUER`, `ENTRA_AUDIENCE`, and `ENTRA_OIDC_METADATA_URL` are
+set and reachable; any metadata failure or an invalid/expired/mis-issued token is reported as
+`401 unauthorized` (never a 503), since token authentication always fails closed.
+
+User Profile Service requests apply a bounded timeout (`USER_PROFILE_SERVICE_TIMEOUT_MS`,
+default 2000ms) and a small number of bounded retries (`USER_PROFILE_SERVICE_RETRY_COUNT`,
+default 1) only for retryable statuses (`502`/`503`/`504`). Confirm
+`AUTHORIZATION_USER_ROLES_URL_TEMPLATE` and `AUTHORIZATION_ROLE_DEFINITIONS_URL` are set and
+reachable; otherwise both the live call and the in-process role caches are exhausted and
+authorization fails closed as `503 authorization_service_unavailable`.
+
+Locally, no real Entra tenant or User Profile Service exists — see the provisional contract
+documented in [README § Security](../README.md#security) and use a local stub (as the
+`test:e2e` suite does) when exercising authenticated routes.
 
 ## Port conflict
 

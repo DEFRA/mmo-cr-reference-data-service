@@ -26,8 +26,11 @@ const CONFIG = { dataset: 'map-land' }
 
 describe('#createGeoJsonCollectionRouteController collectionHandler', () => {
   test('returns 200 with a FeatureCollection and geo+json content type', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const query = {
       queryCollection: vi.fn(() => ({
@@ -40,7 +43,7 @@ describe('#createGeoJsonCollectionRouteController collectionHandler', () => {
     const { collectionHandler } = createGeoJsonCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -63,8 +66,11 @@ describe('#createGeoJsonCollectionRouteController collectionHandler', () => {
   })
 
   test('returns 304 when ETag matches', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const query = {
       queryCollection: vi.fn(() => ({
@@ -77,7 +83,7 @@ describe('#createGeoJsonCollectionRouteController collectionHandler', () => {
     const { collectionHandler } = createGeoJsonCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -91,17 +97,20 @@ describe('#createGeoJsonCollectionRouteController collectionHandler', () => {
   })
 
   test('throws unauthorized without a token', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => ({
-        authenticated: false,
-        failure: { code: 'unauthorized', message: 'no token' }
-      }))
+    const security = {
+      tokenAuthenticator: {
+        authenticate: vi.fn(async () => ({
+          authenticated: false,
+          failure: { code: 'unauthorized', message: 'no token' }
+        }))
+      },
+      roleAuthorizationService: { authorizeRole: vi.fn() }
     }
     const query = { queryCollection: vi.fn() }
     const { collectionHandler } = createGeoJsonCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
@@ -114,8 +123,11 @@ describe('#createGeoJsonCollectionRouteController collectionHandler', () => {
 
 describe('#createGeoJsonCollectionRouteController itemHandler', () => {
   test('returns the bare Feature directly', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const query = {
       getItemById: vi.fn(() => ({
@@ -126,7 +138,7 @@ describe('#createGeoJsonCollectionRouteController itemHandler', () => {
     const { itemHandler } = createGeoJsonCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -146,8 +158,11 @@ describe('#createGeoJsonCollectionRouteController itemHandler', () => {
   })
 
   test('propagates reference_item_not_found', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED)
+    const security = {
+      tokenAuthenticator: { authenticate: vi.fn(async () => AUTHENTICATED) },
+      roleAuthorizationService: {
+        authorizeRole: vi.fn(async () => ({ authorised: true }))
+      }
     }
     const notFound = Object.assign(new Error('missing'), {
       code: 'reference_item_not_found'
@@ -160,7 +175,7 @@ describe('#createGeoJsonCollectionRouteController itemHandler', () => {
     const { itemHandler } = createGeoJsonCollectionRouteController({
       config: CONFIG,
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 

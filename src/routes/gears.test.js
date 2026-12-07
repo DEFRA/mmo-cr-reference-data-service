@@ -9,7 +9,7 @@ import {
   postProcessItemBody
 } from '#/routes/gears.js'
 import {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildCollectionRouteTestServer,
   registerServerTeardown,
   injectAuthenticatedGet
@@ -68,7 +68,7 @@ async function buildTestServer(gears = [buildGear()]) {
   const { collectionHandler, itemHandler } = createCollectionRouteController({
     config: gearsQueryConfiguration,
     query,
-    authenticationClient: createStubAuthenticationClient(),
+    security: createStubSecurity(),
     postProcessCollectionBody,
     postProcessItemBody
   })

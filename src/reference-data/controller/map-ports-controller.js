@@ -10,9 +10,9 @@ const HTTP_STATUS_OK = 200
 const HTTP_STATUS_NOT_MODIFIED = 304
 const GEO_JSON_CONTENT_TYPE = 'application/geo+json'
 
-export function createMapPortsController({ query, authenticationClient }) {
+export function createMapPortsController({ query, security }) {
   async function handler(request, h) {
-    await requireReadAccess(request, authenticationClient)
+    await requireReadAccess(request, security)
 
     const { etag, body } = query.getMapPorts(request.query)
     const ifNoneMatch = request.headers['if-none-match']

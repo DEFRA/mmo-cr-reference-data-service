@@ -1,38 +1,42 @@
 // Shared read-authorisation helper reused by every reference-data controller
-// (Step 14 manifest controller, Steps 16-20 dataset controllers). Never calls the
-// Authentication Service directly — always through the injected client.
+// (Step 14 manifest controller, Steps 16-20 dataset controllers). Authenticates
+// the request's Entra access token, then requires the `reference-data.read`
+// User Profile Service role for the resulting actor. Never calls the Entra
+// metadata endpoint or the User Profile Service directly — always through the
+// injected dependencies.
 
-import {
-  requireAuthenticatedActor,
-  requireReadPermission
-} from '#/reference-data/validation/index.js'
-
-const BEARER_PREFIX = 'Bearer '
-
-export function extractBearerToken(authorizationHeader) {
-  if (
-    typeof authorizationHeader !== 'string' ||
-    !authorizationHeader.startsWith(BEARER_PREFIX)
-  ) {
-    return null
-  }
-  const token = authorizationHeader.slice(BEARER_PREFIX.length).trim()
-  return token.length > 0 ? token : null
-}
+import { requireAuthenticatedActor } from '#/reference-data/validation/index.js'
+import { PERMISSIONS } from '#/common/contracts/authentication-client.js'
 
 /**
- * Authenticates the request and requires the `reference-data.read` permission,
- * throwing the shared `unauthorized`/`forbidden` service errors on failure.
+ * @typedef {Object} SecurityDependencies
+ * @property {{ authenticate: Function }} tokenAuthenticator - as returned by the Validation Module's createEntraTokenAuthenticator
+ * @property {{ authorizeRole: Function }} roleAuthorizationService - as returned by the Validation Module's createRoleAuthorizationService
+ */
+
+/**
+ * Authenticates the request's Entra bearer token and requires the
+ * `reference-data.read` User Profile Service role, throwing the shared
+ * `unauthorized`/`forbidden`/`authorization_service_unavailable` service errors on
+ * failure.
+ * @param {import('@hapi/hapi').Request} request
+ * @param {SecurityDependencies} security
  * @returns {Promise<import('#/common/contracts/authentication-client.js').AuthenticatedActor>}
  */
-export async function requireReadAccess(request, authenticationClient) {
+export async function requireReadAccess(
+  request,
+  { tokenAuthenticator, roleAuthorizationService }
+) {
   const correlationId = request.app.correlationId
-  const token = extractBearerToken(request.headers.authorization)
-  const outcome = await authenticationClient.authenticate({
-    token,
+  const outcome = await tokenAuthenticator.authenticate({
+    authorizationHeader: request.headers.authorization,
     correlationId
   })
   const actor = requireAuthenticatedActor(outcome)
-  requireReadPermission(actor)
+  await roleAuthorizationService.authorizeRole({
+    actorId: actor.actorId,
+    requiredRoleId: PERMISSIONS.REFERENCE_DATA_READ,
+    correlationId
+  })
   return actor
 }

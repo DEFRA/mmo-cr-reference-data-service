@@ -26,24 +26,49 @@ import {
 import { createInMemoryDataStore } from '#/reference-data/in-memory-store/index.js'
 import validPortsCollection from '#/common/schemas/fixtures/valid/ports.json' with { type: 'json' }
 
-function createStubAuthenticationClient() {
+// Deliberately simple sequential stub: each authenticate() call records the
+// resolved token's roles in closure state for the immediately following
+// authorizeRole() call, matching how requireWriteAccess always awaits
+// authenticate() before authorizeRole() within a single request. Both tokens
+// resolve to the same actorId ('a1') to preserve this file's existing audit
+// assertions, which assert on a fixed actorId regardless of token/role.
+function createStubSecurity() {
+  const rolesByToken = {
+    'write-token': ['data-admin'],
+    'read-token': ['reference-data.read']
+  }
+  let lastRoles = []
+
   return {
-    authenticate: async ({ token }) => {
-      if (token === 'write-token') {
+    tokenAuthenticator: {
+      authenticate: async ({ authorizationHeader }) => {
+        const token =
+          typeof authorizationHeader === 'string' &&
+          authorizationHeader.startsWith('Bearer ')
+            ? authorizationHeader.slice('Bearer '.length)
+            : null
+        const roles = token ? rolesByToken[token] : undefined
+        if (!roles) {
+          return {
+            authenticated: false,
+            failure: { code: 'unauthorized', message: 'x' }
+          }
+        }
+        lastRoles = roles
         return {
           authenticated: true,
-          actor: { actorId: 'a1', permissions: ['reference-data.write'] }
+          actor: { actorId: 'a1', permissions: [] }
         }
       }
-      if (token === 'read-token') {
-        return {
-          authenticated: true,
-          actor: { actorId: 'a1', permissions: ['reference-data.read'] }
+    },
+    roleAuthorizationService: {
+      authorizeRole: async ({ requiredRoleId }) => {
+        if (lastRoles.includes(requiredRoleId)) {
+          return { authorised: true }
         }
-      }
-      return {
-        authenticated: false,
-        failure: { code: 'unauthorized', message: 'x' }
+        const error = new Error('forbidden')
+        error.code = 'forbidden'
+        throw error
       }
     }
   }
@@ -76,7 +101,7 @@ function invoke(
 describe('#createUploadValidationController (validation-only mode)', () => {
   test('rejects an unauthenticated request', async () => {
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
     await expect(
@@ -86,7 +111,7 @@ describe('#createUploadValidationController (validation-only mode)', () => {
 
   test('rejects read-only permission', async () => {
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
     await expect(
@@ -99,7 +124,7 @@ describe('#createUploadValidationController (validation-only mode)', () => {
 
   test('returns a successful validation summary for a valid collection', async () => {
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
     const state = await invoke(handler, {
@@ -123,7 +148,7 @@ describe('#createUploadValidationController (validation-only mode)', () => {
 
   test('throws a business-validation-failed error for an invalid collection', async () => {
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
     const duplicated = structuredClone(validPortsCollection)
     duplicated.itemCount = 2
@@ -142,7 +167,7 @@ describe('#createUploadValidationController (validation-only mode)', () => {
 
   test('throws an invalid_request error for a missing file', async () => {
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
     await expect(
@@ -154,7 +179,7 @@ describe('#createUploadValidationController (validation-only mode)', () => {
 describe('#createUploadValidationController (atomic full replacement)', () => {
   function buildController() {
     return createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient(),
+      security: createStubSecurity(),
       persistence: createFakePersistence(),
       store: createInMemoryDataStore(),
       clock: { now: () => '2026-09-17T00:00:00Z' }
@@ -210,8 +235,18 @@ describe('#createUploadValidationController (atomic full replacement)', () => {
     ).rejects.toMatchObject({ code: 'business_validation_failed' })
   })
 
-  test('requires write permission for full replacement too', async () => {
-    const { handler } = buildController()
+  test('requires write permission for full replacement too, and never persists or publishes on denial', async () => {
+    const persistence = createFakePersistence()
+    const writeCollectionSpy = vi.spyOn(persistence, 'writeCollection')
+    const writeManifestSpy = vi.spyOn(persistence, 'writeManifest')
+    const store = createInMemoryDataStore()
+    const setCollectionSpy = vi.spyOn(store, 'setCollection')
+    const { handler } = createUploadValidationController({
+      security: createStubSecurity(),
+      persistence,
+      store,
+      clock: { now: () => '2026-09-17T00:00:00Z' }
+    })
 
     await expect(
       invoke(handler, {
@@ -219,7 +254,11 @@ describe('#createUploadValidationController (atomic full replacement)', () => {
         payload: { file: filePart(validPortsCollection) },
         query: {}
       })
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ code: 'forbidden' })
+
+    expect(writeCollectionSpy).not.toHaveBeenCalled()
+    expect(writeManifestSpy).not.toHaveBeenCalled()
+    expect(setCollectionSpy).not.toHaveBeenCalled()
   })
 })
 
@@ -232,7 +271,7 @@ describe('#createUploadValidationController observability', () => {
     const { recordAuditEvent } =
       await import('#/common/helpers/observability/audit.js')
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
     await invoke(handler, {
@@ -258,7 +297,7 @@ describe('#createUploadValidationController observability', () => {
     const { recordAuditEvent } =
       await import('#/common/helpers/observability/audit.js')
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
     const duplicated = structuredClone(validPortsCollection)
     duplicated.itemCount = 2
@@ -281,7 +320,7 @@ describe('#createUploadValidationController observability', () => {
 
   test('never logs uploaded collection content or tokens', async () => {
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
 
     await invoke(handler, {
@@ -301,7 +340,7 @@ describe('#createUploadValidationController observability', () => {
     const { recordAuditEvent } =
       await import('#/common/helpers/observability/audit.js')
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient(),
+      security: createStubSecurity(),
       persistence: createFakePersistence(),
       store: createInMemoryDataStore(),
       clock: { now: () => '2026-09-17T00:00:00Z' }
@@ -333,7 +372,7 @@ describe('#createUploadValidationController observability', () => {
     const { recordAuditEvent } =
       await import('#/common/helpers/observability/audit.js')
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient(),
+      security: createStubSecurity(),
       persistence: createFakePersistence(),
       store: createInMemoryDataStore(),
       clock: { now: () => '2026-09-17T00:00:00Z' }
@@ -358,7 +397,7 @@ describe('#createUploadValidationController observability', () => {
       await import('#/common/helpers/observability/audit.js')
     const persistence = createFakePersistence()
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient(),
+      security: createStubSecurity(),
       persistence,
       store: createInMemoryDataStore(),
       clock: { now: () => '2026-09-17T00:00:00Z' }
@@ -395,7 +434,7 @@ describe('#createUploadValidationController observability', () => {
       }
     }
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient(),
+      security: createStubSecurity(),
       persistence,
       store: createInMemoryDataStore(),
       clock: { now: () => '2026-09-17T00:00:00Z' }
@@ -425,7 +464,7 @@ describe('#createUploadValidationController observability', () => {
       }
     }
     const { handler } = createUploadValidationController({
-      authenticationClient: createStubAuthenticationClient(),
+      security: createStubSecurity(),
       persistence,
       store,
       clock: { now: () => '2026-09-17T00:00:00Z' }

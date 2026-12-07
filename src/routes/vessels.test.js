@@ -5,7 +5,7 @@ import { createCollectionQueryService } from '#/reference-data/query/collection-
 import { vesselsQueryConfiguration } from '#/reference-data/query/vessels-query-configuration.js'
 import { createCollectionRouteController } from '#/reference-data/controller/collection-route-controller.js'
 import {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildCollectionRouteTestServer,
   registerServerTeardown,
   injectAuthenticatedGet
@@ -48,7 +48,7 @@ async function buildTestServer() {
   const { collectionHandler, itemHandler } = createCollectionRouteController({
     config: vesselsQueryConfiguration,
     query,
-    authenticationClient: createStubAuthenticationClient()
+    security: createStubSecurity()
   })
 
   return buildCollectionRouteTestServer({

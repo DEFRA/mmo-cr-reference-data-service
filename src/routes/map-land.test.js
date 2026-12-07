@@ -6,7 +6,7 @@ import { mapLandQueryConfiguration } from '#/reference-data/query/map-land-query
 import { createGeoJsonCollectionRouteController } from '#/reference-data/controller/geojson-collection-route-controller.js'
 import {
   SQUARE_RING,
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildCollectionRouteTestServer,
   registerServerTeardown,
   injectAuthenticatedGet
@@ -37,7 +37,7 @@ async function buildTestServer(features = [buildFeature()]) {
   const { collectionHandler } = createGeoJsonCollectionRouteController({
     config: mapLandQueryConfiguration,
     query,
-    authenticationClient: createStubAuthenticationClient()
+    security: createStubSecurity()
   })
 
   return buildCollectionRouteTestServer({

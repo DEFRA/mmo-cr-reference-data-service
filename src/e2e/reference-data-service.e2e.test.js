@@ -9,34 +9,60 @@
 // depend on state produced by earlier ones (captured ETags, the ports replacement).
 // `afterAll` always runs cleanup regardless of any earlier test failure.
 //
-// Authentication: production routes always use the real HTTP authentication client
-// against the documented provisional contract (`POST {serviceUrl}/validate`). This
-// suite starts a tiny local stub server implementing that same contract with fixed
-// dummy tokens for read/write/no-permission identities — never a global auth bypass,
-// never a real token, actor identity always comes from the stub's response.
+// Authentication/authorization (Step 05): production routes always use the real
+// Entra External ID token authenticator and the real User Profile Service-backed
+// role-authorization service — never a bypass. This suite starts two tiny local
+// HTTP stub servers: one serving the Entra OIDC discovery document and JWKS (so
+// `jose`'s real remote-JWKS verification path runs against genuine RS256-signed
+// tokens), and one serving the documented User Profile Service `/user-roles` and
+// `/role-definitions` contract. Actor identity always comes from the validated
+// token's `oid` claim; roles always come from the stub User Profile Service —
+// never a token claim, never a fallback.
 
 import { createServer as createHttpServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { SignJWT, exportJWK, generateKeyPair } from 'jose'
 import { calculateDeterministicEtag } from '#/reference-data/query/result-etag.js'
 
 const FLOCI_HEALTH_URL = 'http://localhost:4566/_floci/health'
 const BUCKET = 'mmo-cr-reference-data-service'
 const TEST_RUN_PREFIX = `e2e-${randomUUID()}`
 
-const READ_TOKEN = 'e2e-read-token'
-const WRITE_TOKEN = 'e2e-write-token'
-const NO_PERMISSION_TOKEN = 'e2e-no-permission-token'
+const ENTRA_ISSUER = 'https://login.example.com/e2e-tenant-id/v2.0'
+const ENTRA_AUDIENCE = 'api://e2e-reference-data-service'
+const ENTRA_IDENTIFIER_CLAIM = 'oid'
+const AUTHORIZATION_SERVICE_ID = 'reference-data-service'
 const DUMMY_AWS_SECRET = 'test'
 
-const AUTH_IDENTITIES = {
-  [READ_TOKEN]: { actorId: 'e2e-reader', permissions: ['reference-data.read'] },
-  [WRITE_TOKEN]: {
-    actorId: 'e2e-writer',
-    permissions: ['reference-data.read', 'reference-data.write']
-  },
-  [NO_PERMISSION_TOKEN]: { actorId: 'e2e-none', permissions: [] }
+// Entra object ids (`oid` claim) for the three E2E actors; roles are assigned
+// exclusively by the stub User Profile Service below, never derived from the
+// token itself.
+const READER_OID = 'e2e-reader'
+const WRITER_OID = 'e2e-writer'
+const NO_ROLE_OID = 'e2e-none'
+
+const ROLES_BY_OID = {
+  [READER_OID]: ['reference-data.read'],
+  [WRITER_OID]: ['reference-data.read', 'data-admin'],
+  [NO_ROLE_OID]: []
 }
+
+const ROLE_DEFINITIONS = [
+  { roleId: 'reference-data.read', capabilityIds: ['reference-data.read'] },
+  { roleId: 'data-admin', capabilityIds: ['reference-data.write'] }
+]
+
+// Real signed JWTs for each actor; assigned in `beforeAll` once the signing key
+// pair is generated. Declared `let` (not `const`) because every test below
+// references them by name via `Bearer ${READ_TOKEN}` template literals
+// evaluated at test-execution time, after `beforeAll` has already run.
+let READ_TOKEN
+let WRITE_TOKEN
+let NO_PERMISSION_TOKEN
+// A plain opaque string, never a signed JWT — proves the real authenticator
+// rejects any non-Entra credential outright, with no legacy mock fallback.
+const LEGACY_MOCK_TOKEN = 'e2e-legacy-mock-token'
 
 const capturedLogs = vi.hoisted(() => [])
 vi.mock('#/common/helpers/logging/logger.js', () => ({
@@ -64,28 +90,88 @@ try {
   floccyAvailable = false
 }
 
-// Real HTTP server speaking the documented PROVISIONAL Authentication Service
-// contract, never a bypass — the production `http-authentication-client.js` code
-// path is exercised for real against this.
-function startStubAuthenticationServer() {
+// Generates a fresh RS256 key pair and the corresponding public JWK, mirroring
+// the signing-material pattern used by `entra-token-authenticator.test.js`.
+async function createSigningMaterial(kid = 'e2e-key-1') {
+  const { publicKey, privateKey } = await generateKeyPair('RS256', {
+    extractable: true
+  })
+  const jwk = await exportJWK(publicKey)
+  jwk.kid = kid
+  jwk.use = 'sig'
+  jwk.alg = 'RS256'
+  return { privateKey, jwk }
+}
+
+async function signActorToken(privateKey, kid, oid) {
+  return new SignJWT({ [ENTRA_IDENTIFIER_CLAIM]: oid })
+    .setProtectedHeader({ alg: 'RS256', kid })
+    .setIssuedAt()
+    .setIssuer(ENTRA_ISSUER)
+    .setAudience(ENTRA_AUDIENCE)
+    .setExpirationTime('1h')
+    .sign(privateKey)
+}
+
+// Real local HTTP server speaking the Entra OpenID Connect discovery contract —
+// the production `entra-metadata-resolver.js` (and `jose`'s real remote-JWKS
+// fetch/verify path) is exercised for real against this, never a bypass.
+function startEntraMetadataServer(jwk) {
   return new Promise((resolve) => {
     const server = createHttpServer((request, response) => {
-      if (request.method !== 'POST' || request.url !== '/validate') {
+      const baseUrl = `http://localhost:${server.address().port}`
+      if (request.url === '/.well-known/openid-configuration') {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ jwks_uri: `${baseUrl}/discovery/keys` }))
+        return
+      }
+      if (request.url === '/discovery/keys') {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ keys: [jwk] }))
+        return
+      }
+      response.writeHead(404).end()
+    })
+    server.listen(0, () => resolve(server))
+  })
+}
+
+// Real local HTTP server speaking the documented User Profile Service contract
+// (PRD sections 12.5-12.6) — the production `user-profile-service-client.js`
+// code path is exercised for real against this, never a bypass. Roles are
+// looked up only by the validated `oid`, never supplied by the caller.
+function startUserProfileServiceServer() {
+  return new Promise((resolve) => {
+    const server = createHttpServer((request, response) => {
+      if (request.url === '/role-definitions') {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(
+          JSON.stringify({
+            schemaVersion: '1.0',
+            definitionsVersion: 'e2e-1',
+            serviceId: AUTHORIZATION_SERVICE_ID,
+            updatedAt: '2026-01-01T00:00:00Z',
+            roles: ROLE_DEFINITIONS
+          })
+        )
+        return
+      }
+      const match = request.url?.match(/^\/user-roles\/([^/?]+)/)
+      const oid = match ? decodeURIComponent(match[1]) : null
+      const roles = oid ? ROLES_BY_OID[oid] : undefined
+      if (!roles) {
         response.writeHead(404).end()
         return
       }
-      const authorization = request.headers.authorization ?? ''
-      const token = authorization.startsWith('Bearer ')
-        ? authorization.slice('Bearer '.length)
-        : null
-      const identity = token ? AUTH_IDENTITIES[token] : undefined
-      if (!identity) {
-        response.writeHead(401, { 'content-type': 'application/json' })
-        response.end(JSON.stringify({ message: 'invalid token' }))
-        return
-      }
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify(identity))
+      response.end(
+        JSON.stringify({
+          schemaVersion: '1.0',
+          definitionsVersion: 'e2e-1',
+          userId: oid,
+          roles
+        })
+      )
     })
     server.listen(0, () => resolve(server))
   })
@@ -135,8 +221,8 @@ async function waitForReadiness(
 describe.skipIf(!floccyAvailable)(
   'Reference Data Service E2E smoke workflow',
   () => {
-    let authServer
-    let authServerUrl
+    let entraServer
+    let userProfileServer
     let server
     let cacheRefreshModule
     let persistenceModule
@@ -158,15 +244,29 @@ describe.skipIf(!floccyAvailable)(
     }
 
     beforeAll(async () => {
-      // This suite needs real network access to Floci and the stub authentication
-      // server; the repo's global setup file auto-mocks `fetch` for every test.
+      // This suite needs real network access to Floci and the stub Entra/User
+      // Profile Service servers; the repo's global setup file auto-mocks `fetch`
+      // for every test. `jose`'s remote-JWKS fetch also bypasses `fetchMock`
+      // entirely (it uses its own internal HTTP client), so this must be real.
       global.fetchMock?.disableMocks()
 
       const health = await fetch(FLOCI_HEALTH_URL)
       expect(health.ok).toBe(true)
 
-      authServer = await startStubAuthenticationServer()
-      authServerUrl = `http://localhost:${authServer.address().port}`
+      const { privateKey, jwk } = await createSigningMaterial()
+      entraServer = await startEntraMetadataServer(jwk)
+      const entraMetadataUrl = `http://localhost:${entraServer.address().port}/.well-known/openid-configuration`
+
+      userProfileServer = await startUserProfileServiceServer()
+      const userProfileServiceUrl = `http://localhost:${userProfileServer.address().port}`
+
+      READ_TOKEN = await signActorToken(privateKey, jwk.kid, READER_OID)
+      WRITE_TOKEN = await signActorToken(privateKey, jwk.kid, WRITER_OID)
+      NO_PERMISSION_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        NO_ROLE_OID
+      )
 
       vi.stubEnv('PORT', '0')
       vi.stubEnv('AWS_REGION', 'eu-west-2')
@@ -175,7 +275,19 @@ describe.skipIf(!floccyAvailable)(
       vi.stubEnv('AWS_ENDPOINT_URL', 'http://localhost:4566')
       vi.stubEnv('S3_FORCE_PATH_STYLE', 'true')
       vi.stubEnv('REFERENCE_DATA_BUCKET', BUCKET)
-      vi.stubEnv('AUTHENTICATION_SERVICE_URL', authServerUrl)
+      vi.stubEnv('ENTRA_ISSUER', ENTRA_ISSUER)
+      vi.stubEnv('ENTRA_AUDIENCE', ENTRA_AUDIENCE)
+      vi.stubEnv('ENTRA_OIDC_METADATA_URL', entraMetadataUrl)
+      vi.stubEnv('ENTRA_USER_ID_CLAIM', ENTRA_IDENTIFIER_CLAIM)
+      vi.stubEnv('AUTHORIZATION_SERVICE_ID', AUTHORIZATION_SERVICE_ID)
+      vi.stubEnv(
+        'AUTHORIZATION_USER_ROLES_URL_TEMPLATE',
+        `${userProfileServiceUrl}/user-roles/{entraObjectId}`
+      )
+      vi.stubEnv(
+        'AUTHORIZATION_ROLE_DEFINITIONS_URL',
+        `${userProfileServiceUrl}/role-definitions`
+      )
       vi.stubEnv('REFERENCE_DATA_AUTO_START_CACHE_REFRESH', 'false')
 
       persistenceModule = await import('#/reference-data/persistence/index.js')
@@ -237,8 +349,11 @@ describe.skipIf(!floccyAvailable)(
       if (server) {
         await server.stop()
       }
-      if (authServer) {
-        await stopHttpServer(authServer)
+      if (entraServer) {
+        await stopHttpServer(entraServer)
+      }
+      if (userProfileServer) {
+        await stopHttpServer(userProfileServer)
       }
       // Restores the exact original active ports entry (Step 27 technique): the
       // underlying immutable seed object is never deleted, only the manifest pointer
@@ -662,6 +777,15 @@ describe.skipIf(!floccyAvailable)(
       })
       expect(noAuth.statusCode).toBe(401)
 
+      // A legacy-style opaque credential (never a signed Entra JWT) must be
+      // rejected outright — proves there is no mock-authentication fallback.
+      const legacyMockCredential = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${LEGACY_MOCK_TOKEN}` }
+      })
+      expect(legacyMockCredential.statusCode).toBe(401)
+
       const readOnlyAttemptingWrite = await server.inject({
         method: 'PUT',
         url: '/api/v1/reference-data/ports?validateOnly=true',
@@ -691,6 +815,7 @@ describe.skipIf(!floccyAvailable)(
       const serialisedLogs = JSON.stringify(capturedLogs)
       expect(serialisedLogs).not.toContain(WRITE_TOKEN)
       expect(serialisedLogs).not.toContain(READ_TOKEN)
+      expect(serialisedLogs).not.toContain(LEGACY_MOCK_TOKEN)
       expect(serialisedLogs).not.toContain(DUMMY_AWS_SECRET)
     })
   }

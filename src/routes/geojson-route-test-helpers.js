@@ -1,7 +1,7 @@
 // Shared fixtures/stubs for the map-land and map-statistical-areas route tests.
 
 export {
-  createStubAuthenticationClient,
+  createStubSecurity,
   buildTestServerWithRoutes,
   buildCollectionRouteTestServer,
   registerServerTeardown,

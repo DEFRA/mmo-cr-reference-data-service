@@ -81,20 +81,42 @@ npm run dev
 
 Configuration is loaded and validated at startup from environment variables (see [src/config.js](./src/config.js)). All variables have safe local defaults, so the service runs without any `.env` file.
 
-| Variable                                      | Purpose                                                                       | Required                                         | Local example                   | Deployed AWS behaviour                                 | Sensitive |
-| --------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------- | ------------------------------------------------------ | --------- |
-| `PORT`                                        | Port the server binds to                                                      | No (defaults to `3001`)                          | `3001`                          | Provided by the platform                               | No        |
-| `AWS_REGION`                                  | AWS region for S3-compatible reference-data storage                           | No (defaults to `eu-west-2`)                     | `eu-west-2`                     | Set by the deployment environment                      | No        |
-| `AWS_ENDPOINT_URL`                            | S3-compatible endpoint override for local development                         | No                                               | `http://floci:4566`             | Must be unset so the AWS SDK uses the default endpoint | No        |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Static credentials, consumed directly by the AWS SDK (not part of app config) | Local only                                       | `test` (via `compose/aws.env`)  | Must not be set; use the platform's IAM role instead   | **Yes**   |
-| `REFERENCE_DATA_BUCKET`                       | S3-compatible bucket storing reference-data collections                       | No (defaults to `mmo-cr-reference-data-service`) | `mmo-cr-reference-data-service` | Deployed environments must set an explicit bucket name | No        |
-| `S3_FORCE_PATH_STYLE`                         | Use path-style S3 addressing (required by Floci)                              | No (defaults to `false`)                         | `true`                          | Leave unset/`false` for real AWS S3                    | No        |
-| `AUTHENTICATION_SERVICE_URL`                  | Base URL of the Authentication Service (not yet integrated)                   | No                                               | unset                           | Set once the Validation Module integrates with it      | No        |
-| `REFERENCE_DATA_REFRESH_INTERVAL_MS`          | Interval between reference-data cache-refresh checks                          | No (defaults to `60000`)                         | `60000`                         | Same as local unless tuned                             | No        |
-| `REFERENCE_DATA_MAX_UPLOAD_BYTES`             | Maximum accepted reference-data collection upload size                        | No (defaults to `26214400`)                      | `26214400`                      | Same as local unless tuned                             | No        |
-| `LOG_LEVEL`                                   | Logging verbosity                                                             | No (defaults to `info`)                          | `info`                          | Same as local unless tuned                             | No        |
+| Variable                                                     | Purpose                                                                          | Required                                                             | Local example                   | Deployed AWS behaviour                                           | Sensitive |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------- | --------- |
+| `PORT`                                                       | Port the server binds to                                                         | No (defaults to `3001`)                                              | `3001`                          | Provided by the platform                                         | No        |
+| `AWS_REGION`                                                 | AWS region for S3-compatible reference-data storage                              | No (defaults to `eu-west-2`)                                         | `eu-west-2`                     | Set by the deployment environment                                | No        |
+| `AWS_ENDPOINT_URL`                                           | S3-compatible endpoint override for local development                            | No                                                                   | `http://floci:4566`             | Must be unset so the AWS SDK uses the default endpoint           | No        |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`                | Static credentials, consumed directly by the AWS SDK (not part of app config)    | Local only                                                           | `test` (via `compose/aws.env`)  | Must not be set; use the platform's IAM role instead             | **Yes**   |
+| `REFERENCE_DATA_BUCKET`                                      | S3-compatible bucket storing reference-data collections                          | No (defaults to `mmo-cr-reference-data-service`)                     | `mmo-cr-reference-data-service` | Deployed environments must set an explicit bucket name           | No        |
+| `S3_FORCE_PATH_STYLE`                                        | Use path-style S3 addressing (required by Floci)                                 | No (defaults to `false`)                                             | `true`                          | Leave unset/`false` for real AWS S3                              | No        |
+| `REFERENCE_DATA_REFRESH_INTERVAL_MS`                         | Interval between reference-data cache-refresh checks                             | No (defaults to `60000`)                                             | `60000`                         | Same as local unless tuned                                       | No        |
+| `REFERENCE_DATA_MAX_UPLOAD_BYTES`                            | Maximum accepted reference-data collection upload size                           | No (defaults to `26214400`)                                          | `26214400`                      | Same as local unless tuned                                       | No        |
+| `LOG_LEVEL`                                                  | Logging verbosity                                                                | No (defaults to `info`)                                              | `info`                          | Same as local unless tuned                                       | No        |
+| `ENTRA_ISSUER`                                               | Expected Microsoft Entra External ID token issuer (`iss` claim)                  | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be set to the tenant's exact issuer value                   | No        |
+| `ENTRA_AUDIENCE`                                             | Expected API audience (`aud` claim) for Entra access tokens                      | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be set to this API's registered audience                    | No        |
+| `ENTRA_OIDC_METADATA_URL`                                    | Entra OpenID Connect discovery metadata document location                        | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be set to the tenant's metadata endpoint                    | No        |
+| `ENTRA_ALLOWED_ALGORITHMS`                                   | Comma-separated signing algorithms accepted for Entra access tokens              | No (defaults to `RS256`)                                             | `RS256`                         | Restrict to the tenant's approved asymmetric algorithms          | No        |
+| `ENTRA_USER_ID_CLAIM`                                        | Token claim providing the stable Entra user identifier                           | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be confirmed with the Entra and User Profile Service owners | No        |
+| `ENTRA_REQUEST_TIMEOUT_MS`                                   | Timeout for retrieving Entra OIDC metadata and signing keys                      | No (defaults to `2000`)                                              | `2000`                          | Same as local unless tuned                                       | No        |
+| `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Interval for periodic background refresh of Entra OIDC metadata and signing keys | No (defaults to `3600`)                                              | `3600`                          | Same as local unless tuned                                       | No        |
+| `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Minimum interval between controlled signing-key refreshes for an unknown key     | No (defaults to `60`)                                                | `60`                            | Same as local unless tuned                                       | No        |
+| `AUTHORIZATION_SERVICE_ID`                                   | Service identifier presented to the User Profile Service                         | **Yes** (required for User Profile Service authorization to succeed) | unset                           | Must be confirmed with the User Profile Service team             | No        |
+| `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | URL template (with `{entraObjectId}` placeholder) for a user's assigned roles    | **Yes** (required for User Profile Service authorization to succeed) | unset                           | Must be set to the deployed User Profile Service address         | No        |
+| `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | URL for retrieving Reference Data Service role definitions                       | **Yes** (required for User Profile Service authorization to succeed) | unset                           | Set once the User Profile Service contract is confirmed          | No        |
+| `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | Lifetime of a cached user-role lookup result                                     | No (defaults to `300`)                                               | `300`                           | Agree with security reviewer before tuning                       | No        |
+| `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Maximum number of cached user-role lookup results held at once                   | No (defaults to `1000`)                                              | `1000`                          | Agree with security reviewer before tuning                       | No        |
+| `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Lifetime of a cached role-definition lookup result                               | No (defaults to `300`)                                               | `300`                           | Agree with security reviewer before tuning                       | No        |
+| `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Maximum age a stale cached role-definition result may be used during an outage   | No (defaults to `900`)                                               | `900`                           | Agree with security reviewer before tuning                       | No        |
+| `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | Timeout for User Profile Service requests                                        | No (defaults to `2000`)                                              | `2000`                          | Same as local unless tuned                                       | No        |
+| `USER_PROFILE_SERVICE_RETRY_COUNT`                           | Bounded retries for approved transient User Profile Service failures             | No (defaults to `1`)                                                 | `1`                             | Same as local unless tuned                                       | No        |
+| `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | Delay between bounded User Profile Service retries                               | No (defaults to `100`)                                               | `100`                           | Same as local unless tuned                                       | No        |
 
 Invalid mandatory configuration (e.g. an out-of-range port or a malformed URL) prevents the service from starting and produces a validation error. Secret values are never logged or included in validation errors.
+
+The Entra and User Profile Service variables above are **enforced**: every write operation and
+every manifest/collection read API requires a valid Entra access token and the matching
+User Profile Service role (see
+[Authentication and permission model](#authentication-and-permission-model)).
 
 ### Testing
 
@@ -165,13 +187,16 @@ few security/logging smoke checks (missing/insufficient authentication rejected,
 `Cache-Control: no-store` on the replacement response, no bearer tokens or AWS
 secrets in captured logs).
 
-**Test authentication**: production routes always call the real HTTP authentication
-client against the documented provisional Authentication Service contract
-(`POST {serviceUrl}/validate`). This suite starts a tiny local stub server
-implementing that same contract with three fixed dummy tokens (read, write, and
-no-permission identities) and points the app at it via `AUTHENTICATION_SERVICE_URL`
-— never a global auth bypass, and actor identity always comes from the stub's
-response, never from the request payload.
+**Test authentication**: production routes always validate a real Microsoft Entra
+External ID access token (RS256-signed, verified against a live JWKS) and then call
+the real User Profile Service role-authorization client. This suite starts a tiny
+local stub Entra JWKS/metadata server and a tiny local stub User Profile Service,
+signs real test JWTs for read, write (`data-admin`), and no-role identities, and
+points the app at the stubs via `ENTRA_OIDC_METADATA_URL`/`ENTRA_ISSUER`/
+`ENTRA_AUDIENCE` and `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`/
+`AUTHORIZATION_ROLE_DEFINITIONS_URL` — never a global auth bypass, and actor
+identity/roles always come from the stubs' responses, never from the request
+payload.
 
 **Design notes**: the suite is intentionally ONE sequential smoke scenario (later
 steps depend on state — e.g. a captured ETag — produced by earlier ones), not
@@ -254,7 +279,7 @@ health-probe conventions) and always return `Cache-Control: no-store`.
 
 - `GET /health` — **liveness** only. Returns `200` with
   `{ status: 'ok', service, timestamp }` whenever the process can handle
-  requests, regardless of S3/Floci, Authentication Service, or startup
+  requests, regardless of S3/Floci, Entra/User Profile Service, or startup
   hydration state. Never makes a dependency call.
 - `GET /health/ready` — **readiness**. Returns `200` with `status: 'ready'`
   once startup hydration has loaded every mandatory dataset
@@ -269,21 +294,23 @@ health-probe conventions) and always return `Cache-Control: no-store`.
   (S3/Floci reachability, probed via the existing Persistence Module's
   `objectExists` check with a bounded timeout —
   `health.dependencyProbeTimeoutMs`, default `2000`ms), `authenticationService`
-  (passive/config-derived: `unknown` when `AUTHENTICATION_SERVICE_URL` is
-  configured, `disabled` otherwise — no approved Authentication Service health
-  contract exists, so no real probe is made), and `referenceData` (the same
-  mandatory-dataset signal used by `/health/ready`). Only `referenceData` is
+  (always `disabled` — the mock Authentication Service dependency was retired in
+  favour of Entra External ID + the User Profile Service, and no approved
+  Entra/User Profile Service health-probe contract exists, so no real probe is
+  made), and `referenceData` (the same mandatory-dataset signal used by
+  `/health/ready`). Only `referenceData` is
   `requiredForReadiness`; the endpoint returns `503` only when it is
   `unavailable`, `200` otherwise. Never exposes bucket names, object keys,
-  Authentication Service URLs, or raw dependency errors.
+  Entra/User Profile Service URLs, or raw dependency errors.
 
 ### Manifest API
 
 `GET /api/v1/reference-data/manifest` returns the active version, GUID, ETag, format, and public
 URL of every persisted dataset (`vessels`, `gears`, `ports`, `species`, `map-land`,
 `map-statistical-areas`). It never includes `map-ports` (always derived from `ports`, never an
-independent manifest entry). Requires the `reference-data.read` permission via the existing
-provisional Authentication Service integration (`Authorization: Bearer <token>`).
+independent manifest entry). Requires a valid Entra access token and the `reference-data.read`
+User Profile Service role (`Authorization: Bearer <token>`; see
+[Authentication and permission model](#authentication-and-permission-model)).
 
 - `?include=vessels,ports` restricts the response to the listed datasets (comma-separated,
   case-sensitive canonical identifiers only; an unsupported or empty value returns `400`).
@@ -378,7 +405,13 @@ Metric names (all prefixed `reference_data_`): `http_requests_total`,
 `refresh_failures_total`, `refresh_changed_datasets_total`,
 `validation_upload_duration_ms`, `validation_upload_failures_total`,
 `collection_replacement_duration_ms`, `collection_replacement_failures_total`,
-`persistence_operation_duration_ms`, `persistence_failures_total`, `readiness` (gauge, `1`/`0`).
+`persistence_operation_duration_ms`, `persistence_failures_total`,
+`user_profile_service_request_duration_ms`, `user_profile_service_failures_total`,
+`user_role_cache_lookups_total`, `role_definitions_cache_lookups_total`,
+`entra_metadata_refresh_total`, `readiness` (gauge, `1`/`0`). Authentication and
+authorization success/denial/error-code visibility is already covered per-route by
+`http_requests_total`/`http_request_duration_ms` (`status_code` `401`/`403`/`503`/`200`), so no
+separate authentication/authorization counters duplicate that signal.
 
 **Allowed dimension keys** (enforced centrally, not trusted per call site): `route`, `method`,
 `status_code`, `dataset`, `view`, `operation`, `result`, `failure_stage`, `error_code`, `trigger`.
@@ -418,14 +451,18 @@ hardening review.
 
 ### Authentication and permission model
 
-All write operations and the manifest/collection read APIs require a `Bearer` token validated by
-the existing Authentication Service integration (`reference-data.read` / `reference-data.write`,
-checked via exact-match only — no substring or implicit matching). Authentication fails **closed**:
-a missing token, an invalid/expired token, a malformed Authentication Service response, or an
-unavailable Authentication Service all result in a rejected request (`401`/`403`/`503`), never a
-partially-trusted one. Only the Validation Module calls the Authentication Service. Health and
-readiness endpoints remain unauthenticated by design (platform health-probe convention) and never
-expose reference data.
+All write operations and the manifest/collection read APIs require a `Bearer` token: a Microsoft
+Entra External ID access token, validated against the tenant's OpenID Connect discovery metadata
+and published signing keys (issuer, audience, signature, expiry/not-before, and an allowlisted
+signing algorithm — never `alg: none`). The resulting actor must then hold the exact required role
+(`reference-data.read` for reads, `data-admin` for writes — checked via exact-match only against
+roles and role definitions returned by the User Profile Service, no substring or implicit
+matching). Authentication and authorization fail **closed**: a missing token, an invalid/expired
+token, an unknown signing key, a malformed User Profile Service response, or an unavailable Entra
+metadata/User Profile Service dependency all result in a rejected request
+(`401`/`403`/`503`), never a partially-trusted one. Only the Validation Module calls the concrete
+Entra and User Profile Service clients. Health and readiness endpoints remain unauthenticated by
+design (platform health-probe convention) and never expose reference data.
 
 ### Sensitive-data redaction
 
@@ -435,8 +472,8 @@ environment redacts the entire `req`/`res`/`responseTime` objects (see
 [Structured logging](#structured-logging)). Error responses never include stack traces, raw
 Joi/Boom internals, or raw AWS SDK errors (see
 [`map-error-to-response.js`](./src/common/helpers/api/map-error-to-response.js)).
-`GET /health/dependencies` never exposes bucket names, object keys, or Authentication Service URLs
-(see [Health, readiness, and dependency status](#health-readiness-and-dependency-status)).
+`GET /health/dependencies` never exposes bucket names, object keys, or Entra/User Profile Service
+URLs (see [Health, readiness, and dependency status](#health-readiness-and-dependency-status)).
 
 ### Input and upload limits
 
@@ -458,10 +495,11 @@ trace or internal exception detail into the HTTP response (see
 
 ### Timeout and retry policy
 
-Every outbound dependency call is bounded: Authentication Service requests
-(`AUTHENTICATION_SERVICE_TIMEOUT_MS`, default 2000ms, via `AbortController`, at most
-`AUTHENTICATION_SERVICE_RETRY_COUNT` bounded retries — default 1 — with a fixed delay, never
-retried on a non-retryable status such as `401`/`403`), the health dependency probe
+Every outbound dependency call is bounded: Entra OIDC metadata/signing-key requests
+(`ENTRA_REQUEST_TIMEOUT_MS`, default 2000ms, via `AbortController`), User Profile
+Service requests (`USER_PROFILE_SERVICE_TIMEOUT_MS`, default 2000ms, at most
+`USER_PROFILE_SERVICE_RETRY_COUNT` bounded retries — default 1 — with a fixed delay,
+never retried on a non-retryable status such as `401`/`403`), the health dependency probe
 (`HEALTH_DEPENDENCY_PROBE_TIMEOUT_MS`, default 2000ms), and startup cache hydration
 (`REFERENCE_DATA_HYDRATION_TIMEOUT_MS`, default 10000ms). No unbounded wait or unbounded retry loop
 exists anywhere in the service.
@@ -469,7 +507,7 @@ exists anywhere in the service.
 ### Persistence and authentication boundaries
 
 Only the Persistence Module imports the AWS S3 SDK or talks to S3/Floci; only the Validation Module
-calls the Authentication Service — both enforced automatically by
+imports the concrete Entra and User Profile Service clients — both enforced automatically by
 [`architecture-boundaries.test.js`](./src/architecture-boundaries.test.js). Validation-only uploads
 (`?validateOnly=true`) never persist, never update the manifest, and never replace the in-memory
 active collection. `map-ports` remains derived from `ports` and can never be uploaded or persisted
@@ -485,7 +523,7 @@ see [Deterministic local seed data and bootstrap](#deterministic-local-seed-data
 
 See [Health, readiness, and dependency status](#health-readiness-and-dependency-status): only a
 small, fixed status enum, counts, and timestamps are ever returned — never raw dependency errors,
-bucket/object identifiers, or Authentication Service URLs.
+bucket/object identifiers, or Entra/User Profile Service URLs.
 
 ### Security headers and CORS
 
@@ -540,7 +578,7 @@ flowchart LR
     Controller --> Validation["Validation Module"]
     Controller --> Query["Query Module"]
     Controller --> Command["Command Module"]
-    Validation -->|authenticate/authorise| Auth["Authentication Service"]
+    Validation -->|authenticate/authorise| Auth["Entra External ID /\nUser Profile Service"]
     Command --> Normalisation["Data Normalisation Module"]
     Command --> Persistence["Persistence Module"]
     Query --> Store["In-Memory Data Store"]
@@ -549,8 +587,8 @@ flowchart LR
     Persistence -->|only component that talks to S3| S3[("S3 / Floci\nreference-data bucket")]
 ```
 
-Only the Persistence Module accesses S3/Floci; only the Validation Module calls the Authentication
-Service (both enforced by [`architecture-boundaries.test.js`](./src/architecture-boundaries.test.js)).
+Only the Persistence Module accesses S3/Floci; only the Validation Module calls the Entra and
+User Profile Service clients (both enforced by [`architecture-boundaries.test.js`](./src/architecture-boundaries.test.js)).
 Read APIs (Query Module) only ever read process-local in-memory state — never S3/Floci directly.
 Startup hydration (Cache Refresh Module) rebuilds that in-memory state from the active manifest;
 periodic refresh later detects and loads only changed collections. The active manifest object in
@@ -830,9 +868,6 @@ test:floci`) and the end-to-end suite (`npm run test:e2e`) are deliberately **mi
 - **No machine-readable API contract (OpenAPI) exists yet.** [docs/api-reference.md](./docs/api-reference.md)
   is the authoritative human-readable contract; generating and maintaining an accurate OpenAPI 3.1
   document for every route/schema is deferred future work.
-- **The Authentication Service contract is provisional.** No real Authentication Service contract
-  has been confirmed; the implemented HTTP client assumes a specific request/response shape
-  (documented in [Security](#security)) pending confirmation of the real contract.
 - **No explicit maximum item/feature/coordinate count** on uploaded collections beyond the overall
   `REFERENCE_DATA_MAX_UPLOAD_BYTES` byte-size limit — deferred pending an owner decision, since
   adding one would be a canonical-schema/business-rule change.

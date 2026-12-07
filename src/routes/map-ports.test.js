@@ -25,18 +25,23 @@ const PORT_WITHOUT_COORDINATE = {
   active: true
 }
 
-function createStubAuthenticationClient() {
+function createStubSecurity() {
   return {
-    authenticate: async ({ token }) =>
-      token === 'read-token'
-        ? {
-            authenticated: true,
-            actor: { actorId: 'a1', permissions: ['reference-data.read'] }
-          }
-        : {
-            authenticated: false,
-            failure: { code: 'unauthorized', message: 'x' }
-          }
+    tokenAuthenticator: {
+      authenticate: async ({ authorizationHeader }) =>
+        authorizationHeader === 'Bearer read-token'
+          ? {
+              authenticated: true,
+              actor: { actorId: 'a1', permissions: [] }
+            }
+          : {
+              authenticated: false,
+              failure: { code: 'unauthorized', message: 'x' }
+            }
+    },
+    roleAuthorizationService: {
+      authorizeRole: async () => ({ authorised: true })
+    }
   }
 }
 
@@ -52,7 +57,7 @@ async function buildTestServer(
   const query = createMapPortsQueryService({ store })
   const { handler } = createMapPortsController({
     query,
-    authenticationClient: createStubAuthenticationClient()
+    security: createStubSecurity()
   })
 
   const server = await createServer()
@@ -145,7 +150,7 @@ describe('#mapPortsRoute', () => {
     const query = createMapPortsQueryService({ store })
     const { handler } = createMapPortsController({
       query,
-      authenticationClient: createStubAuthenticationClient()
+      security: createStubSecurity()
     })
     const unavailableServer = await createServer()
     unavailableServer.route([{ method: 'GET', path: MAP_PORTS_PATH, handler }])

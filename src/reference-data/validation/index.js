@@ -2,7 +2,13 @@
 import './datasets/register.js'
 
 import { config } from '#/config.js'
-import { createHttpAuthenticationClient } from './authentication/http-authentication-client.js'
+import { createLogger } from '#/common/helpers/logging/logger.js'
+import { createEntraMetadataResolver } from './authentication/entra-metadata-resolver.js'
+import { createEntraTokenAuthenticator } from './authentication/entra-token-authenticator.js'
+import { createUserProfileServiceClient } from './authorization/user-profile-service-client.js'
+import { createRoleDefinitionsCache } from './authorization/role-definitions-cache.js'
+import { createUserRoleCache } from './authorization/user-role-cache.js'
+import { createRoleAuthorizationService } from './authorization/role-authorization-service.js'
 
 export { validateCollection } from './validate-collection.js'
 export {
@@ -10,27 +16,76 @@ export {
   resolveDatasetBusinessValidator
 } from './dataset-validator-registry.js'
 export { VALIDATION_ISSUE_CODE } from './error-codes.js'
-export { createHttpAuthenticationClient } from './authentication/http-authentication-client.js'
-export { createTestAuthenticationClient } from './authentication/test-authentication-client.js'
-export {
-  authorize,
-  hasExactPermission,
-  requireAuthenticatedActor,
-  requirePermission,
-  requireReadPermission,
-  requireWritePermission
-} from './authentication/permission-check.js'
+export { requireAuthenticatedActor } from './authentication/permission-check.js'
 
-// Production composition root for Authentication Service access (Step 12); the sole
-// component permitted to construct this concrete client. Constructing it performs
-// no network call — every request is only made when authenticate() is invoked.
-export const authenticationClient = createHttpAuthenticationClient({
-  baseUrl: config.get('authentication.serviceUrl'),
-  timeoutMs: config.get('authentication.timeoutMs'),
-  retryCount: config.get('authentication.retryCount'),
-  retryDelayMs: config.get('authentication.retryDelayMs'),
+const logger = createLogger()
+
+// Production composition root for Entra External ID token authentication (Step
+// 03); the sole component permitted to construct this concrete authenticator.
+// Constructing it performs no network call — metadata/signing keys are only
+// fetched the first time a token is verified.
+const entraMetadataResolver = createEntraMetadataResolver({
+  metadataUrl: config.get('entra.metadataUrl'),
+  requestTimeoutMs: config.get('entra.requestTimeoutMs'),
+  metadataRefreshIntervalSeconds: config.get(
+    'entra.metadataRefreshIntervalSeconds'
+  ),
+  minimumRefreshIntervalSeconds: config.get(
+    'entra.minimumRefreshIntervalSeconds'
+  )
+})
+
+const tokenAuthenticator = createEntraTokenAuthenticator({
+  issuer: config.get('entra.issuer'),
+  audience: config.get('entra.audience'),
+  allowedAlgorithms: config.get('entra.allowedSigningAlgorithms'),
+  identifierClaim: config.get('entra.identifierClaim'),
+  metadataResolver: entraMetadataResolver,
+  onFailure: ({ reason, correlationId }) =>
+    logger.warn({ reason, correlationId }, 'Entra token authentication failed')
+})
+
+// Production composition root for User Profile Service-backed role authorization
+// (Step 04); the sole component permitted to construct this concrete client and
+// service. Constructing it performs no network call — every request is only made
+// when authorizeRole() is invoked.
+const userProfileServiceClient = createUserProfileServiceClient({
+  userRolesUrlTemplate: config.get('authorization.userRolesUrlTemplate'),
+  roleDefinitionsUrl: config.get('authorization.roleDefinitionsUrl'),
+  serviceId: config.get('authorization.serviceId'),
+  timeoutMs: config.get('userProfileService.timeoutMs'),
+  retryCount: config.get('userProfileService.retryCount'),
+  retryDelayMs: config.get('userProfileService.retryDelayMs'),
   tracingHeader: config.get('tracing.header')
 })
+
+const roleDefinitionsCache = createRoleDefinitionsCache({
+  ttlSeconds: config.get('authorization.roleDefinitionsCacheTtlSeconds'),
+  maximumStaleSeconds: config.get(
+    'authorization.roleDefinitionsCacheMaximumStaleSeconds'
+  )
+})
+
+const userRoleCache = createUserRoleCache({
+  ttlSeconds: config.get('authorization.userRoleCacheTtlSeconds'),
+  maximumEntries: config.get('authorization.userRoleCacheMaximumEntries')
+})
+
+const roleAuthorizationService = createRoleAuthorizationService({
+  client: userProfileServiceClient,
+  roleDefinitionsCache,
+  userRoleCache,
+  onFailure: ({ stage, code, correlationId }) =>
+    logger.warn(
+      { stage, code, correlationId },
+      'User Profile Service role authorization failed'
+    )
+})
+
+// Single dependency bundle injected into every controller's request-security
+// extension point (`requireReadAccess`/`requireWriteAccess`), replacing the
+// retired mock Authentication Service client.
+export const security = { tokenAuthenticator, roleAuthorizationService }
 
 // Establishes the Validation Module boundary; the sole future integration point with
 // the Authentication Service (Step 12). Not a stateful component, so there is no

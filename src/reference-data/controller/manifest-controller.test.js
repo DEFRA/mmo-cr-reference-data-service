@@ -38,7 +38,22 @@ function createRequest({ authorization, ifNoneMatch, include } = {}) {
 
 const AUTHENTICATED_OUTCOME = {
   authenticated: true,
-  actor: { actorId: 'actor-1', permissions: ['reference-data.read'] }
+  actor: { actorId: 'actor-1', permissions: [] }
+}
+
+function createAuthorizedSecurity({
+  authenticateResult = AUTHENTICATED_OUTCOME,
+  authorizeRoleResult
+} = {}) {
+  return {
+    tokenAuthenticator: {
+      authenticate: vi.fn(async () => authenticateResult)
+    },
+    roleAuthorizationService: {
+      authorizeRole:
+        authorizeRoleResult ?? vi.fn(async () => ({ authorised: true }))
+    }
+  }
 }
 
 const MANIFEST_RESULT = {
@@ -53,13 +68,11 @@ const MANIFEST_RESULT = {
 
 describe('#createManifestController', () => {
   test('returns 200 with body, ETag and Cache-Control on success', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED_OUTCOME)
-    }
+    const security = createAuthorizedSecurity()
     const query = { getManifest: vi.fn(() => MANIFEST_RESULT) }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -69,20 +82,25 @@ describe('#createManifestController', () => {
     expect(state.payload).toBe(MANIFEST_RESULT.body)
     expect(state.headers.ETag).toBe(MANIFEST_RESULT.etag)
     expect(state.headers['Cache-Control']).toMatch(/public/)
-    expect(authenticationClient.authenticate).toHaveBeenCalledWith({
-      token: 'good-token',
+    expect(security.tokenAuthenticator.authenticate).toHaveBeenCalledWith({
+      authorizationHeader: 'Bearer good-token',
+      correlationId: 'test-correlation-id'
+    })
+    expect(
+      security.roleAuthorizationService.authorizeRole
+    ).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      requiredRoleId: 'reference-data.read',
       correlationId: 'test-correlation-id'
     })
   })
 
   test('passes the include query parameter through to the Query Module', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED_OUTCOME)
-    }
+    const security = createAuthorizedSecurity()
     const query = { getManifest: vi.fn(() => MANIFEST_RESULT) }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
@@ -95,13 +113,11 @@ describe('#createManifestController', () => {
   })
 
   test('returns 304 with no body when the ETag matches', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED_OUTCOME)
-    }
+    const security = createAuthorizedSecurity()
     const query = { getManifest: vi.fn(() => MANIFEST_RESULT) }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h, state } = createFakeToolkit()
 
@@ -119,19 +135,19 @@ describe('#createManifestController', () => {
   })
 
   test('throws unauthorized when no bearer token is supplied', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => ({
+    const security = createAuthorizedSecurity({
+      authenticateResult: {
         authenticated: false,
         failure: {
           code: 'unauthorized',
           message: 'A bearer token is required.'
         }
-      }))
-    }
+      }
+    })
     const query = { getManifest: vi.fn() }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
@@ -139,19 +155,21 @@ describe('#createManifestController', () => {
       code: 'unauthorized'
     })
     expect(query.getManifest).not.toHaveBeenCalled()
+    expect(
+      security.roleAuthorizationService.authorizeRole
+    ).not.toHaveBeenCalled()
   })
 
-  test('throws forbidden when the actor lacks read permission', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => ({
-        authenticated: true,
-        actor: { actorId: 'actor-1', permissions: [] }
-      }))
-    }
+  test('throws forbidden when the actor lacks the reference-data.read role', async () => {
+    const security = createAuthorizedSecurity({
+      authorizeRoleResult: vi.fn(async () => {
+        throw Object.assign(new Error('forbidden'), { code: 'forbidden' })
+      })
+    })
     const query = { getManifest: vi.fn() }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
@@ -161,29 +179,25 @@ describe('#createManifestController', () => {
     expect(query.getManifest).not.toHaveBeenCalled()
   })
 
-  test('extracts no token from a malformed authorization header', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED_OUTCOME)
-    }
+  test('passes a malformed authorization header through to the token authenticator unmodified', async () => {
+    const security = createAuthorizedSecurity()
     const query = { getManifest: vi.fn(() => MANIFEST_RESULT) }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 
     await handler(createRequest({ authorization: 'Basic abc123' }), h)
 
-    expect(authenticationClient.authenticate).toHaveBeenCalledWith({
-      token: null,
+    expect(security.tokenAuthenticator.authenticate).toHaveBeenCalledWith({
+      authorizationHeader: 'Basic abc123',
       correlationId: 'test-correlation-id'
     })
   })
 
   test('propagates reference_data_unavailable from the Query Module', async () => {
-    const authenticationClient = {
-      authenticate: vi.fn(async () => AUTHENTICATED_OUTCOME)
-    }
+    const security = createAuthorizedSecurity()
     const unavailableError = Object.assign(new Error('unavailable'), {
       code: 'reference_data_unavailable'
     })
@@ -194,7 +208,7 @@ describe('#createManifestController', () => {
     }
     const { handler } = createManifestController({
       query,
-      authenticationClient
+      security
     })
     const { h } = createFakeToolkit()
 

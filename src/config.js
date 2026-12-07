@@ -3,18 +3,22 @@ import convictFormatWithValidator from 'convict-format-with-validator'
 
 import { convictValidateOptionalUrl } from '#/common/helpers/convict/validate-optional-url.js'
 import { convictValidateNonEmptyString } from '#/common/helpers/convict/validate-non-empty-string.js'
+import { convictValidateOptionalNonEmptyString } from '#/common/helpers/convict/validate-optional-non-empty-string.js'
 import { convictValidatePositiveInteger } from '#/common/helpers/convict/validate-positive-integer.js'
 import { convictValidateNonNegativeInteger } from '#/common/helpers/convict/validate-non-negative-integer.js'
 import { convictValidateStrictBoolean } from '#/common/helpers/convict/validate-strict-boolean.js'
 import { convictValidateDatasetList } from '#/common/helpers/convict/validate-dataset-list.js'
+import { convictValidateSigningAlgorithmList } from '#/common/helpers/convict/validate-signing-algorithm-list.js'
 
 convict.addFormats(convictFormatWithValidator)
 convict.addFormat(convictValidateOptionalUrl)
 convict.addFormat(convictValidateNonEmptyString)
+convict.addFormat(convictValidateOptionalNonEmptyString)
 convict.addFormat(convictValidatePositiveInteger)
 convict.addFormat(convictValidateNonNegativeInteger)
 convict.addFormat(convictValidateStrictBoolean)
 convict.addFormat(convictValidateDatasetList)
+convict.addFormat(convictValidateSigningAlgorithmList)
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isTest = process.env.NODE_ENV === 'test'
@@ -110,7 +114,7 @@ export const config = convict({
     },
     endpointUrl: {
       doc: 'Optional S3-compatible endpoint override, e.g. Floci for local development. Leave unset in deployed AWS environments to use the default AWS endpoint.',
-      format: 'optional-url',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
       env: 'AWS_ENDPOINT_URL'
@@ -207,31 +211,129 @@ export const config = convict({
       env: 'AUDIT_ENABLED'
     }
   },
-  authentication: {
-    serviceUrl: {
-      doc: 'Base URL of the Authentication Service. Only consumed by the Validation Module.',
-      format: 'optional-url',
+  // Every field is optional at the config layer so convict can still start with no
+  // Entra configuration present (e.g. a not-yet-provisioned environment), but every
+  // protected endpoint now enforces Entra token authentication at runtime (Step 05):
+  // a missing/invalid value causes every authentication attempt to fail closed.
+  entra: {
+    issuer: {
+      doc: 'Expected Microsoft Entra External ID token issuer (iss claim). Required before Entra authentication can be enabled.',
+      format: convictValidateOptionalUrl.name,
       nullable: true,
       default: null,
-      env: 'AUTHENTICATION_SERVICE_URL'
+      env: 'ENTRA_ISSUER'
     },
-    timeoutMs: {
-      doc: 'Timeout in milliseconds for Authentication Service token-validation requests',
+    audience: {
+      doc: 'Expected API audience (aud claim) for Entra access tokens intended for this service.',
+      format: convictValidateOptionalNonEmptyString.name,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_AUDIENCE'
+    },
+    metadataUrl: {
+      doc: 'Entra OpenID Connect discovery metadata document location, used to resolve signing keys.',
+      format: convictValidateOptionalUrl.name,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_OIDC_METADATA_URL'
+    },
+    allowedSigningAlgorithms: {
+      doc: 'Signing algorithms accepted for Entra access tokens. Restricted to approved asymmetric algorithms only.',
+      format: convictValidateSigningAlgorithmList.name,
+      default: ['RS256'],
+      env: 'ENTRA_ALLOWED_ALGORITHMS'
+    },
+    identifierClaim: {
+      doc: "Name of the token claim providing the stable Entra user identifier correlated with the User Profile Service's user record.",
+      format: convictValidateOptionalNonEmptyString.name,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_ID_CLAIM'
+    },
+    requestTimeoutMs: {
+      doc: 'Timeout in milliseconds for retrieving Entra OpenID Connect metadata and signing keys.',
       format: convictValidatePositiveInteger.name,
       default: 2000,
-      env: 'AUTHENTICATION_SERVICE_TIMEOUT_MS'
+      env: 'ENTRA_REQUEST_TIMEOUT_MS'
+    },
+    metadataRefreshIntervalSeconds: {
+      doc: 'Interval in seconds for periodic background refresh of Entra OpenID Connect metadata and signing keys.',
+      format: convictValidatePositiveInteger.name,
+      default: 3600,
+      env: 'ENTRA_METADATA_REFRESH_INTERVAL_SECONDS'
+    },
+    minimumRefreshIntervalSeconds: {
+      doc: 'Minimum interval in seconds enforced between controlled signing-key refreshes triggered by an unknown key, preventing refresh-storm abuse.',
+      format: convictValidatePositiveInteger.name,
+      default: 60,
+      env: 'ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS'
+    }
+  },
+  userProfileService: {
+    timeoutMs: {
+      doc: 'Timeout in milliseconds for User Profile Service requests.',
+      format: convictValidatePositiveInteger.name,
+      default: 2000,
+      env: 'USER_PROFILE_SERVICE_TIMEOUT_MS'
     },
     retryCount: {
-      doc: 'Number of bounded retries for approved transient Authentication Service failures',
+      doc: 'Number of bounded retries for approved transient User Profile Service failures.',
       format: convictValidateNonNegativeInteger.name,
       default: 1,
-      env: 'AUTHENTICATION_SERVICE_RETRY_COUNT'
+      env: 'USER_PROFILE_SERVICE_RETRY_COUNT'
     },
     retryDelayMs: {
-      doc: 'Delay in milliseconds between bounded Authentication Service retries',
+      doc: 'Delay in milliseconds between bounded User Profile Service retries.',
       format: convictValidateNonNegativeInteger.name,
       default: 100,
-      env: 'AUTHENTICATION_SERVICE_RETRY_DELAY_MS'
+      env: 'USER_PROFILE_SERVICE_RETRY_DELAY_MS'
+    }
+  },
+  authorization: {
+    serviceId: {
+      doc: 'Service identifier presented to the User Profile Service when requesting role definitions and user-role data.',
+      format: convictValidateOptionalNonEmptyString.name,
+      nullable: true,
+      default: null,
+      env: 'AUTHORIZATION_SERVICE_ID'
+    },
+    userRolesUrlTemplate: {
+      doc: "URL template for retrieving a user's assigned roles from the User Profile Service. Must contain an '{entraObjectId}' placeholder substituted with the validated token identifier.",
+      format: convictValidateOptionalNonEmptyString.name,
+      nullable: true,
+      default: null,
+      env: 'AUTHORIZATION_USER_ROLES_URL_TEMPLATE'
+    },
+    roleDefinitionsUrl: {
+      doc: 'URL for retrieving Reference Data Service role definitions from the User Profile Service.',
+      format: convictValidateOptionalUrl.name,
+      nullable: true,
+      default: null,
+      env: 'AUTHORIZATION_ROLE_DEFINITIONS_URL'
+    },
+    userRoleCacheTtlSeconds: {
+      doc: 'Lifetime in seconds of a cached User Profile Service user-role lookup result, bounding repeated calls without changing the authorization result beyond this window.',
+      format: convictValidatePositiveInteger.name,
+      default: 300,
+      env: 'AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS'
+    },
+    userRoleCacheMaximumEntries: {
+      doc: 'Maximum number of cached user-role lookup results held at once, bounding memory use.',
+      format: convictValidatePositiveInteger.name,
+      default: 1000,
+      env: 'AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES'
+    },
+    roleDefinitionsCacheTtlSeconds: {
+      doc: 'Lifetime in seconds of a cached User Profile Service role-definition lookup result.',
+      format: convictValidatePositiveInteger.name,
+      default: 300,
+      env: 'AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS'
+    },
+    roleDefinitionsCacheMaximumStaleSeconds: {
+      doc: 'Maximum age in seconds a stale cached role-definition result may still be used while the User Profile Service is unavailable, before authorization fails closed.',
+      format: convictValidateNonNegativeInteger.name,
+      default: 900,
+      env: 'AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS'
     }
   }
 })

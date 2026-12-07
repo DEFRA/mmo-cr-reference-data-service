@@ -11,11 +11,11 @@ const HTTP_STATUS_OK = 200
 const HTTP_STATUS_NOT_MODIFIED = 304
 
 /**
- * @param {{ query: { getManifest: Function }, authenticationClient: import('#/common/contracts/authentication-client.js').AuthenticationClient }} deps
+ * @param {{ query: { getManifest: Function }, security: import('./read-access.js').SecurityDependencies }} deps
  */
-export function createManifestController({ query, authenticationClient }) {
+export function createManifestController({ query, security }) {
   async function handler(request, h) {
-    await requireReadAccess(request, authenticationClient)
+    await requireReadAccess(request, security)
 
     const { etag, body } = query.getManifest({ include: request.query.include })
     const ifNoneMatch = request.headers['if-none-match']

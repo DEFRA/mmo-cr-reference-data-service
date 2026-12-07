@@ -8,7 +8,7 @@ import {
 } from '#/reference-data/query/gears-mobile-projector.js'
 import { projectGearToStandard } from '#/reference-data/query/gears-standard-projector.js'
 import { resolveVesselLengthBand } from '#/reference-data/query/vessel-length-band.js'
-import { authenticationClient } from '#/reference-data/validation/index.js'
+import { security } from '#/reference-data/validation/index.js'
 import { DATASETS } from '#/common/domain/datasets.js'
 import { REPRESENTATIONS } from '#/common/domain/representations.js'
 
@@ -81,7 +81,7 @@ export function postProcessItemBody(body, result) {
 const { collectionHandler, itemHandler } = createCollectionRouteController({
   config: gearsQueryConfiguration,
   query,
-  authenticationClient,
+  security,
   postProcessCollectionBody,
   postProcessItemBody
 })
