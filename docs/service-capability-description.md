@@ -19,35 +19,35 @@
 
 ## Primary Responsibilities
 
-| Responsibility | Capability | Why it belongs here | Example use |
-|---|---|---|---|
-| Serve reference collections and items | Search, filter, sort, paginate and fetch single records for vessels, gears, ports, species | One owner of lookup data avoids copies drifting apart | Mobile app populates a vessel picker; a catch service resolves a species code |
-| Provide mobile-optimised views | Computed slim projections (e.g. species display name resolved by language/country; gear measurements by vessel length band) | Presentation of reference data for the mobile app depends on reference-data rules | App requests `?view=mobile` for gears with the vessel's length |
-| Serve geographic layers | GeoJSON for land, ICES statistical areas, and port points; bounding-box filtering | Spatial reference data is part of the same release lifecycle | Map screen loads land/ports in the visible area |
-| Publish a dataset manifest | Lists active version/ETag/URL of every dataset | Lets clients know when to refresh cached data | Client checks the manifest and re-downloads only changed datasets |
-| Validate candidate datasets | Dry-run (`validateOnly`) of structural, canonical-normalisation and business-rule validation (duplicate codes, relationships, date ranges) | Data quality rules are domain knowledge of reference data | An admin checks a new ports file before release |
-| Publish new dataset versions | Atomic full-collection replacement with immutable versions, idempotency and optimistic concurrency | Guarantees consumers never see a half-published dataset | Admin releases new species list; rollback-safe on failure |
-| Keep data fresh and resilient | Persists to object storage, hydrates memory at startup, periodically refreshes from the active manifest | Keeps multiple instances consistent and fast | A second instance picks up a new version within ~60 s |
-| Protect access | Requires a validated bearer token with `reference-data.read` / `reference-data.write` permissions | Reference data writes must be restricted | Only authorised admins may upload |
-| Operational visibility | Health, readiness, dependency status, OpenAPI contract endpoints | Platform probing and API discovery | Platform readiness probe; developer fetches `/openapi.json` |
+| Responsibility                        | Capability                                                                                                                                 | Why it belongs here                                                               | Example use                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Serve reference collections and items | Search, filter, sort, paginate and fetch single records for vessels, gears, ports, species                                                 | One owner of lookup data avoids copies drifting apart                             | Mobile app populates a vessel picker; a catch service resolves a species code |
+| Provide mobile-optimised views        | Computed slim projections (e.g. species display name resolved by language/country; gear measurements by vessel length band)                | Presentation of reference data for the mobile app depends on reference-data rules | App requests `?view=mobile` for gears with the vessel's length                |
+| Serve geographic layers               | GeoJSON for land, ICES statistical areas, and port points; bounding-box filtering                                                          | Spatial reference data is part of the same release lifecycle                      | Map screen loads land/ports in the visible area                               |
+| Publish a dataset manifest            | Lists active version/ETag/URL of every dataset                                                                                             | Lets clients know when to refresh cached data                                     | Client checks the manifest and re-downloads only changed datasets             |
+| Validate candidate datasets           | Dry-run (`validateOnly`) of structural, canonical-normalisation and business-rule validation (duplicate codes, relationships, date ranges) | Data quality rules are domain knowledge of reference data                         | An admin checks a new ports file before release                               |
+| Publish new dataset versions          | Atomic full-collection replacement with immutable versions, idempotency and optimistic concurrency                                         | Guarantees consumers never see a half-published dataset                           | Admin releases new species list; rollback-safe on failure                     |
+| Keep data fresh and resilient         | Persists to object storage, hydrates memory at startup, periodically refreshes from the active manifest                                    | Keeps multiple instances consistent and fast                                      | A second instance picks up a new version within ~60 s                         |
+| Protect access                        | Requires a validated bearer token with `reference-data.read` / `reference-data.write` permissions                                          | Reference data writes must be restricted                                          | Only authorised admins may upload                                             |
+| Operational visibility                | Health, readiness, dependency status, OpenAPI contract endpoints                                                                           | Platform probing and API discovery                                                | Platform readiness probe; developer fetches `/openapi.json`                   |
 
 ## Business Capabilities
 
-| Capability | Description | Owned By This Service |
-|---|---|---|
-| Reference Data (Vessels) | Registered fishing vessels with identifiers (CFR, UVI, IRCS, MMSI, external mark/PLN, registration number), name, length, status | Yes |
-| Reference Data (Gears) | Gear types, categories, applicable measurable characteristics (units, ranges, required/fixed, vessel-length applicability), pair fishing flag | Yes |
-| Reference Data (Ports) | Landing/ports list with codes, country and coordinates | Yes |
-| Reference Data (Species) | Species by FAO code, scientific name, multilingual common/local names | Yes |
-| Geospatial Reference Data | Land polygons, ICES statistical areas (raw EPSG:3857 export), derived port points | Yes |
-| Reference Data Versioning / Manifest | Versioned, immutable dataset releases and active-version manifest | Yes |
-| Reference Data Administration (upload & validate) | Validation-only and publish operations per dataset | Yes (the publish/validate API; source files are supplied by operators) |
-| Mobile Data Projection | Compact per-request views for the mobile app | Yes |
-| Authorisation check on its own endpoints | Enforces read/write permission using externally issued tokens and role data | Enforcement only; identity and role assignment are external |
-| Authentication / identity provider | Issuing tokens, managing users | No |
-| User profiles / roles management | Maintaining users and role assignments | No |
-| Catch record / landing / declaration management | Recording and submitting catches | No |
-| Notifications, reporting, billing, document storage | — | No |
+| Capability                                          | Description                                                                                                                                   | Owned By This Service                                                  |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Reference Data (Vessels)                            | Registered fishing vessels with identifiers (CFR, UVI, IRCS, MMSI, external mark/PLN, registration number), name, length, status              | Yes                                                                    |
+| Reference Data (Gears)                              | Gear types, categories, applicable measurable characteristics (units, ranges, required/fixed, vessel-length applicability), pair fishing flag | Yes                                                                    |
+| Reference Data (Ports)                              | Landing/ports list with codes, country and coordinates                                                                                        | Yes                                                                    |
+| Reference Data (Species)                            | Species by FAO code, scientific name, multilingual common/local names                                                                         | Yes                                                                    |
+| Geospatial Reference Data                           | Land polygons, ICES statistical areas (raw EPSG:3857 export), derived port points                                                             | Yes                                                                    |
+| Reference Data Versioning / Manifest                | Versioned, immutable dataset releases and active-version manifest                                                                             | Yes                                                                    |
+| Reference Data Administration (upload & validate)   | Validation-only and publish operations per dataset                                                                                            | Yes (the publish/validate API; source files are supplied by operators) |
+| Mobile Data Projection                              | Compact per-request views for the mobile app                                                                                                  | Yes                                                                    |
+| Authorisation check on its own endpoints            | Enforces read/write permission using externally issued tokens and role data                                                                   | Enforcement only; identity and role assignment are external            |
+| Authentication / identity provider                  | Issuing tokens, managing users                                                                                                                | No                                                                     |
+| User profiles / roles management                    | Maintaining users and role assignments                                                                                                        | No                                                                     |
+| Catch record / landing / declaration management     | Recording and submitting catches                                                                                                              | No                                                                     |
+| Notifications, reporting, billing, document storage | —                                                                                                                                             | No                                                                     |
 
 ## What This Service Owns
 
@@ -81,20 +81,20 @@ fast queries. There is no relational database and no per-user data.
 
 Base path `/api/v1/reference-data`. All except health and OpenAPI endpoints require a bearer token.
 
-| Endpoint / Operation | Business Purpose | When To Use |
-|---|---|---|
-| `GET /manifest` (optional `include=`) | Discover active versions of every dataset | To decide whether cached reference data is stale |
-| `GET /vessels`, `GET /vessels/{id}` | Find/fetch vessels by name or identifier; resolve many ids at once (up to 50) | Vessel selection, resolving a vessel id/PLN/CFR to details |
-| `GET /gears`, `GET /gears/{id}` | Find/fetch gears with required/variable measurements; filter by category, pair fishing, vessel length | Gear selection and knowing which measurements to capture |
-| `GET /ports`, `GET /ports/{id}` | Find/fetch ports by code, country or text | Port pick lists, resolving a port code |
-| `GET /species`, `GET /species/{id}` | Find/fetch species by FAO code, scientific/common/local name, country, language | Species pick lists, localised display names |
-| `GET /map/land` | Land outline as GeoJSON, filterable by bounding box | Rendering the map base layer |
-| `GET /map/statistical-areas`, `/{OBJECTID}` | ICES statistical areas as raw GeoJSON | Locating catch areas on a map or resolving an area by code |
-| `GET /map/ports` | Ports as map points, by bounding box | Showing ports on a map |
-| `PUT /{dataset}?validateOnly=true` | Dry-run validation of a candidate dataset file | Before releasing data; checking file quality |
-| `PUT /{dataset}` (optional `If-Match`) | Publish a new version of a dataset atomically | Releasing updated vessels/gears/ports/species/map data (admin only) |
-| `GET /health`, `/health/ready`, `/health/dependencies` | Liveness, readiness (data loaded), dependency status | Platform probes and diagnostics |
-| `GET /openapi.json`, `/openapi.yaml` | Machine-readable API contract | Client generation, API discovery |
+| Endpoint / Operation                                   | Business Purpose                                                                                      | When To Use                                                         |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /manifest` (optional `include=`)                  | Discover active versions of every dataset                                                             | To decide whether cached reference data is stale                    |
+| `GET /vessels`, `GET /vessels/{id}`                    | Find/fetch vessels by name or identifier; resolve many ids at once (up to 50)                         | Vessel selection, resolving a vessel id/PLN/CFR to details          |
+| `GET /gears`, `GET /gears/{id}`                        | Find/fetch gears with required/variable measurements; filter by category, pair fishing, vessel length | Gear selection and knowing which measurements to capture            |
+| `GET /ports`, `GET /ports/{id}`                        | Find/fetch ports by code, country or text                                                             | Port pick lists, resolving a port code                              |
+| `GET /species`, `GET /species/{id}`                    | Find/fetch species by FAO code, scientific/common/local name, country, language                       | Species pick lists, localised display names                         |
+| `GET /map/land`                                        | Land outline as GeoJSON, filterable by bounding box                                                   | Rendering the map base layer                                        |
+| `GET /map/statistical-areas`, `/{OBJECTID}`            | ICES statistical areas as raw GeoJSON                                                                 | Locating catch areas on a map or resolving an area by code          |
+| `GET /map/ports`                                       | Ports as map points, by bounding box                                                                  | Showing ports on a map                                              |
+| `PUT /{dataset}?validateOnly=true`                     | Dry-run validation of a candidate dataset file                                                        | Before releasing data; checking file quality                        |
+| `PUT /{dataset}` (optional `If-Match`)                 | Publish a new version of a dataset atomically                                                         | Releasing updated vessels/gears/ports/species/map data (admin only) |
+| `GET /health`, `/health/ready`, `/health/dependencies` | Liveness, readiness (data loaded), dependency status                                                  | Platform probes and diagnostics                                     |
+| `GET /openapi.json`, `/openapi.yaml`                   | Machine-readable API contract                                                                         | Client generation, API discovery                                    |
 
 Common behaviours: `?view=canonical|mobile`, pagination (`offset`, `limit`), sorting, `includeInactive`, ETag/conditional requests,
 standard JSON error envelope.
@@ -102,29 +102,36 @@ standard JSON error envelope.
 ## Typical Usage Scenarios
 
 **Scenario: A fisher opens the mobile app to start a catch record and picks their vessel.**
+
 - This service: searches/returns vessels (mobile view), returns details by id.
 - Not this service: authenticating the user, deciding which vessels the user is entitled to, storing the catch record.
 
 **Scenario: The user selects gear and is asked for gear measurements.**
+
 - This service: returns gears and, for the vessel's length, which measurements are required vs. variable.
 - Not this service: storing the entered measurements or validating them against the catch.
 
 **Scenario: The user records species caught.**
+
 - This service: supplies species with display names resolved for the user's language/country; resolves a FAO code.
 - Not this service: storing quantities, weights or catch areas.
 
 **Scenario: The user chooses a landing port or a fishing area on a map.**
+
 - This service: ports, land layer and statistical-area geometry.
 - Not this service: recording the landing or validating the location against a catch.
 
 **Scenario: The app starts and wants to refresh offline data.**
+
 - This service: manifest shows which datasets changed; the app re-fetches only those.
 
 **Scenario: An administrator releases a new species list.**
+
 - This service: validates the file (dry run), then atomically publishes a new immutable version; rejects duplicates, bad relationships, version re-use with different content, or stale `If-Match`; keeps previous version active on failure.
 - Not this service: preparing the source data, approving the release process, or managing the admin's role assignment.
 
 **Scenario: Another backend service validates that a vessel/port/species id on a submission exists.**
+
 - This service: item lookup by id or code.
 - Not this service: the submission's own validation and persistence.
 

@@ -1156,7 +1156,9 @@ components:
         id: { type: string, format: uuid }
         characteristicId: { type: string, format: uuid }
         measurement:
-          { $ref: '#/components/schemas/GearApplicableCharacteristicMeasurement' }
+          {
+            $ref: '#/components/schemas/GearApplicableCharacteristicMeasurement'
+          }
         fixed: { type: boolean }
         required: { type: boolean }
         vesselLengthApplicability:
