@@ -15,7 +15,7 @@ const UPLOAD_PATH = '/__test/reference-data/{dataset}'
 function createWriteCapableAuthenticationClient() {
   return createStubSecurity({
     actorsByToken: {
-      'write-token': { actorId: 'a1', roles: ['data-admin'] },
+      'write-token': { actorId: 'a1', roles: ['reference-data.upload'] },
       'read-token': { actorId: 'a2', roles: ['reference-data.read'] }
     }
   })

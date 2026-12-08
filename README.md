@@ -191,7 +191,7 @@ secrets in captured logs).
 External ID access token (RS256-signed, verified against a live JWKS) and then call
 the real User Profile Service role-authorization client. This suite starts a tiny
 local stub Entra JWKS/metadata server and a tiny local stub User Profile Service,
-signs real test JWTs for read, write (`data-admin`), and no-role identities, and
+signs real test JWTs for read, upload (`reference-data.upload`), and no-role identities, and
 points the app at the stubs via `ENTRA_OIDC_METADATA_URL`/`ENTRA_ISSUER`/
 `ENTRA_AUDIENCE` and `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`/
 `AUTHORIZATION_ROLE_DEFINITIONS_URL` — never a global auth bypass, and actor
@@ -454,10 +454,13 @@ hardening review.
 All write operations and the manifest/collection read APIs require a `Bearer` token: a Microsoft
 Entra External ID access token, validated against the tenant's OpenID Connect discovery metadata
 and published signing keys (issuer, audience, signature, expiry/not-before, and an allowlisted
-signing algorithm — never `alg: none`). The resulting actor must then hold the exact required role
-(`reference-data.read` for reads, `data-admin` for writes — checked via exact-match only against
-roles and role definitions returned by the User Profile Service, no substring or implicit
-matching). Authentication and authorization fail **closed**: a missing token, an invalid/expired
+signing algorithm — never `alg: none`). The resulting actor must then hold the required capability
+(`reference-data.read` for all `GET` requests, `reference-data.upload` for data-file uploads).
+The User Profile Service returns role entries in the form `{vesselId}--{roleName}` (e.g.
+`PH1234--Skipper`); the service ignores the vessel part, looks up the exact `roleName` in the role
+definitions, and grants access only if that role's `capabilityIds` include the required capability.
+An entry that is not exactly two non-empty parts separated by `--` grants nothing (it is ignored,
+not an error), and holding any one qualifying role is enough. No substring or implicit matching. Authentication and authorization fail **closed**: a missing token, an invalid/expired
 token, an unknown signing key, a malformed User Profile Service response, or an unavailable Entra
 metadata/User Profile Service dependency all result in a rejected request
 (`401`/`403`/`503`), never a partially-trusted one. Only the Validation Module calls the concrete

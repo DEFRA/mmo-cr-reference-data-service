@@ -54,11 +54,11 @@ function createStubSecurity({ actorsByToken = {} } = {}) {
       }
     },
     roleAuthorizationService: {
-      authorizeRole: async ({ actorId, requiredRoleId }) => {
+      authorizeRole: async ({ actorId, requiredCapability }) => {
         const actor = Object.values(actorsByToken).find(
           (candidate) => candidate.actorId === actorId
         )
-        if (actor?.roles?.includes(requiredRoleId)) {
+        if (actor?.roles?.includes(requiredCapability)) {
           return { authorised: true }
         }
         const error = new Error('forbidden')

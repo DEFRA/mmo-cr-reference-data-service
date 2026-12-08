@@ -18,20 +18,24 @@ const ENTRA_ISSUER = 'https://login.example.com/manual-testing-tenant/v2.0'
 const ENTRA_AUDIENCE = 'api://manual-testing-reference-data-service'
 const ENTRA_IDENTIFIER_CLAIM = 'oid'
 const AUTHORIZATION_SERVICE_ID = 'reference-data-service'
-const READ_ROLE_ID = 'reference-data.read'
-const WRITE_ROLE_ID = 'data-admin'
+const READ_CAPABILITY = 'reference-data.read'
+const UPLOAD_CAPABILITY = 'reference-data.upload'
+// User Profile Service role entries are `{vesselId}--{roleName}`; the service
+// ignores the vessel part and resolves `roleName` in the role definitions.
+const READ_ROLE_ENTRY = 'PH1234--Observer'
+const UPLOAD_ROLE_ENTRY = 'PH1234--DataAdmin'
 const HTTP_STATUS_OK = 200
 const HTTP_STATUS_NOT_FOUND = 404
 
 const ROLES_BY_OID = {
-  'local-reader': [READ_ROLE_ID],
-  'local-writer': [READ_ROLE_ID, WRITE_ROLE_ID],
+  'local-reader': [READ_ROLE_ENTRY],
+  'local-writer': [READ_ROLE_ENTRY, UPLOAD_ROLE_ENTRY],
   'local-none': []
 }
 
 const ROLE_DEFINITIONS = [
-  { roleId: READ_ROLE_ID, capabilityIds: [READ_ROLE_ID] },
-  { roleId: WRITE_ROLE_ID, capabilityIds: ['reference-data.write'] }
+  { roleId: 'Observer', capabilityIds: [READ_CAPABILITY] },
+  { roleId: 'DataAdmin', capabilityIds: [READ_CAPABILITY, UPLOAD_CAPABILITY] }
 ]
 
 const { publicKey, privateKey } = await generateKeyPair('RS256', {

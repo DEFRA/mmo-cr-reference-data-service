@@ -90,7 +90,7 @@ describe('#createManifestController', () => {
       security.roleAuthorizationService.authorizeRole
     ).toHaveBeenCalledWith({
       actorId: 'actor-1',
-      requiredRoleId: 'reference-data.read',
+      requiredCapability: 'reference-data.read',
       correlationId: 'test-correlation-id'
     })
   })

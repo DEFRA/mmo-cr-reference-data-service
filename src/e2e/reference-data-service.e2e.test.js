@@ -43,14 +43,17 @@ const WRITER_OID = 'e2e-writer'
 const NO_ROLE_OID = 'e2e-none'
 
 const ROLES_BY_OID = {
-  [READER_OID]: ['reference-data.read'],
-  [WRITER_OID]: ['reference-data.read', 'data-admin'],
+  [READER_OID]: ['PH1234--Observer'],
+  [WRITER_OID]: ['PH1234--Observer', 'PH1234--DataAdmin'],
   [NO_ROLE_OID]: []
 }
 
 const ROLE_DEFINITIONS = [
-  { roleId: 'reference-data.read', capabilityIds: ['reference-data.read'] },
-  { roleId: 'data-admin', capabilityIds: ['reference-data.write'] }
+  { roleId: 'Observer', capabilityIds: ['reference-data.read'] },
+  {
+    roleId: 'DataAdmin',
+    capabilityIds: ['reference-data.read', 'reference-data.upload']
+  }
 ]
 
 // Real signed JWTs for each actor; assigned in `beforeAll` once the signing key

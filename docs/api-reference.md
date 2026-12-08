@@ -55,18 +55,23 @@ Every route below except the three health/operational endpoints (`/health`, `/he
 Service integration (see [README § Security](../README.md#security)). Authentication fails
 **closed**.
 
-| Route                                                                                | Permission             |
-| ------------------------------------------------------------------------------------ | ---------------------- |
-| `GET /health`, `/health/ready`, `/health/dependencies`                               | None (unauthenticated) |
-| `GET /openapi.json`, `/openapi.yaml`                                                 | None (unauthenticated) |
-| `GET /api/v1/reference-data/manifest`                                                | `reference-data.read`  |
-| `GET .../vessels`, `.../gears`, `.../ports`, `.../species` (collection + item)       | `reference-data.read`  |
-| `GET .../map/land`, `.../map/statistical-areas` (collection + item), `.../map/ports` | `reference-data.read`  |
-| `PUT .../{dataset}` (validation-only or full replacement)                            | `reference-data.write` |
+| Route                                                                                | Permission              |
+| ------------------------------------------------------------------------------------ | ----------------------- |
+| `GET /health`, `/health/ready`, `/health/dependencies`                               | None (unauthenticated)  |
+| `GET /openapi.json`, `/openapi.yaml`                                                 | None (unauthenticated)  |
+| `GET /api/v1/reference-data/manifest`                                                | `reference-data.read`   |
+| `GET .../vessels`, `.../gears`, `.../ports`, `.../species` (collection + item)       | `reference-data.read`   |
+| `GET .../map/land`, `.../map/statistical-areas` (collection + item), `.../map/ports` | `reference-data.read`   |
+| `PUT .../{dataset}` (validation-only or full replacement)                            | `reference-data.upload` |
 
 A missing/invalid/expired token returns `401 unauthorized`; a valid token lacking the required
 permission returns `403 forbidden`; an unavailable Authentication Service returns
 `503 authentication_service_unavailable`.
+
+Permissions are derived from the caller's User Profile Service roles, which have the form
+`{vesselId}--{roleName}` (e.g. `PH1234--Skipper`). The vessel part is ignored; the `roleName` is
+looked up in the role definitions and must grant the required capability. Entries that are not
+exactly two non-empty parts separated by `--` grant nothing.
 
 ```text
 Authorization: Bearer <token>
@@ -455,7 +460,7 @@ instead if you need to narrow by those fields before consuming `map/ports`.
 ```http
 PUT /api/v1/reference-data/{dataset}?validateOnly=true
 Content-Type: multipart/form-data
-Authorization: Bearer <token with reference-data.write>
+Authorization: Bearer <token with reference-data.upload>
 ```
 
 - `{dataset}` — one of `vessels`, `gears`, `ports`, `species`, `map-land`,
@@ -513,7 +518,7 @@ Invalid example response (`422 business_validation_failed`):
 ```http
 PUT /api/v1/reference-data/{dataset}
 Content-Type: multipart/form-data
-Authorization: Bearer <token with reference-data.write>
+Authorization: Bearer <token with reference-data.upload>
 If-Match: "<active manifest entry etag>"   (optional)
 ```
 

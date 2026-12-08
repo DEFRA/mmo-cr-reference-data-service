@@ -34,7 +34,7 @@ import validPortsCollection from '#/common/schemas/fixtures/valid/ports.json' wi
 // assertions, which assert on a fixed actorId regardless of token/role.
 function createStubSecurity() {
   const rolesByToken = {
-    'write-token': ['data-admin'],
+    'write-token': ['reference-data.upload'],
     'read-token': ['reference-data.read']
   }
   let lastRoles = []
@@ -62,8 +62,8 @@ function createStubSecurity() {
       }
     },
     roleAuthorizationService: {
-      authorizeRole: async ({ requiredRoleId }) => {
-        if (lastRoles.includes(requiredRoleId)) {
+      authorizeRole: async ({ requiredCapability }) => {
+        if (lastRoles.includes(requiredCapability)) {
           return { authorised: true }
         }
         const error = new Error('forbidden')

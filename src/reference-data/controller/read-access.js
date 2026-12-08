@@ -1,7 +1,7 @@
 // Shared read-authorisation helper reused by every reference-data controller
 // (Step 14 manifest controller, Steps 16-20 dataset controllers). Authenticates
 // the request's Entra access token, then requires the `reference-data.read`
-// User Profile Service role for the resulting actor. Never calls the Entra
+// capability (granted via a User Profile Service role) for the resulting actor. Never calls the Entra
 // metadata endpoint or the User Profile Service directly — always through the
 // injected dependencies.
 
@@ -16,7 +16,7 @@ import { PERMISSIONS } from '#/common/contracts/authentication-client.js'
 
 /**
  * Authenticates the request's Entra bearer token and requires the
- * `reference-data.read` User Profile Service role, throwing the shared
+ * `reference-data.read` capability, throwing the shared
  * `unauthorized`/`forbidden`/`authorization_service_unavailable` service errors on
  * failure.
  * @param {import('@hapi/hapi').Request} request
@@ -35,7 +35,7 @@ export async function requireReadAccess(
   const actor = requireAuthenticatedActor(outcome)
   await roleAuthorizationService.authorizeRole({
     actorId: actor.actorId,
-    requiredRoleId: PERMISSIONS.REFERENCE_DATA_READ,
+    requiredCapability: PERMISSIONS.REFERENCE_DATA_READ,
     correlationId
   })
   return actor

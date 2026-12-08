@@ -2,19 +2,42 @@
 // 12.5-12.7): resolves and validates the Reference Data Service role-definitions
 // catalogue and the authenticated actor's assigned roles (cache-first, with
 // bounded in-process caching and deduplicated concurrent refreshes), then
-// evaluates whether the actor holds a specific required role.
+// evaluates whether the actor holds a role granting a required capability.
 //
-// This component is deliberately standalone: it is not yet invoked from any
-// controller or endpoint (that wiring, including the `data-admin` master-file
-// upload check, is Step 05). It never trusts role claims from the token or
-// caller input — every role comes from a freshly resolved or still-valid cached
-// User Profile Service response.
+// User Profile Service role entries have the form `{vesselId}--{roleName}`. The
+// vessel part is ignored; only `roleName` is looked up in the role-definitions
+// catalogue, and access is granted when that role's capabilityIds include the
+// required capability (`reference-data.read` or `reference-data.upload`).
+// It never trusts role claims from the token or caller input — every role comes
+// from a freshly resolved or still-valid cached User Profile Service response.
 
 import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
 import {
   recordCounter,
   METRIC_NAMES
 } from '#/common/helpers/observability/metrics.js'
+
+const ROLE_ENTRY_SEPARATOR = '--'
+
+// Returns the role name from a `{vesselId}--{roleName}` entry, or null when the
+// entry is not exactly two non-empty parts (fails closed: grants nothing).
+function extractRoleName(entry) {
+  const parts = entry.split(ROLE_ENTRY_SEPARATOR)
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return null
+  }
+  return parts[1]
+}
+
+function holdsCapability(roles, definitionsByRoleId, requiredCapability) {
+  return roles.some((entry) => {
+    const roleName = extractRoleName(entry)
+    return (
+      roleName !== null &&
+      (definitionsByRoleId.get(roleName) ?? []).includes(requiredCapability)
+    )
+  })
+}
 
 function raiseAuthorizationError(code, message) {
   const error = new Error(message)
@@ -130,22 +153,23 @@ export function createRoleAuthorizationService({
 
   /**
    * Resolves whether the actor identified by `actorId` (the validated Entra
-   * identifier) holds `requiredRoleId`, throwing the shared service-error model:
-   * `forbidden` (403) for an authenticated-but-unauthorised actor, an unknown
-   * role, or an unknown user; `authorization_service_unavailable` (503) only
+   * identifier) holds a role whose capabilities include `requiredCapability`,
+   * throwing the shared service-error model: `forbidden` (403) for an
+   * authenticated-but-unauthorised actor, an unknown role, a malformed role
+   * entry, or an unknown user; `authorization_service_unavailable` (503) only
    * when required dependency data cannot be resolved from any usable cache or
    * live call.
    * @returns {Promise<{authorised: true, correlationId?: string}>}
    */
   async function authorizeRole({
     actorId,
-    requiredRoleId,
+    requiredCapability,
     correlationId
   } = {}) {
-    if (!actorId || !requiredRoleId) {
+    if (!actorId || !requiredCapability) {
       raiseAuthorizationError(
         SERVICE_ERROR_CODES.FORBIDDEN,
-        'Authorization requires an authenticated actor and a required role.'
+        'Authorization requires an authenticated actor and a required capability.'
       )
     }
 
@@ -156,13 +180,6 @@ export function createRoleAuthorizationService({
         'Authorization data is unavailable.'
       )
     }
-    if (!definitionsByRoleId.has(requiredRoleId)) {
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.FORBIDDEN,
-        'The actor does not hold the required role.'
-      )
-    }
-
     const roles = await resolveUserRoles(actorId, correlationId)
     if (!roles) {
       raiseAuthorizationError(
@@ -170,10 +187,10 @@ export function createRoleAuthorizationService({
         'Authorization data is unavailable.'
       )
     }
-    if (!roles.includes(requiredRoleId)) {
+    if (!holdsCapability(roles, definitionsByRoleId, requiredCapability)) {
       raiseAuthorizationError(
         SERVICE_ERROR_CODES.FORBIDDEN,
-        'The actor does not hold the required role.'
+        'The actor does not hold the required capability.'
       )
     }
 

@@ -49,16 +49,16 @@ export function createStubSecurity({
 
   async function authorizeRole({
     actorId,
-    requiredRoleId,
+    requiredCapability,
     correlationId
   } = {}) {
     const entry = Object.values(actorsByToken).find(
       (candidate) => candidate.actorId === actorId
     )
-    if (entry?.roles?.includes(requiredRoleId)) {
+    if (entry?.roles?.includes(requiredCapability)) {
       return { authorised: true, correlationId }
     }
-    const error = new Error('The actor does not hold the required role.')
+    const error = new Error('The actor does not hold the required capability.')
     error.code = 'forbidden'
     throw error
   }

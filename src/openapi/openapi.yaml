@@ -824,7 +824,7 @@ components:
         `401 unauthorized`; valid token lacking the required permission →
         `403 forbidden`; Authentication Service unavailable →
         `503 authentication_service_unavailable`. Read routes require
-        `reference-data.read`; the upload route requires `reference-data.write`.
+        `reference-data.read`; the upload route requires `reference-data.upload`.
         Health/readiness/dependency-status routes never require authentication.
 
   parameters:

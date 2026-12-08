@@ -3,7 +3,7 @@
 
 export const PERMISSIONS = Object.freeze({
   REFERENCE_DATA_READ: 'reference-data.read',
-  REFERENCE_DATA_WRITE: 'reference-data.write'
+  REFERENCE_DATA_UPLOAD: 'reference-data.upload'
 })
 
 /**
