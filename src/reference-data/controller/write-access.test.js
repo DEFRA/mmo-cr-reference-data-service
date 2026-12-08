@@ -10,7 +10,7 @@ function buildRequest(authorization = 'Bearer abc123') {
 }
 
 describe('#requireWriteAccess', () => {
-  test('authenticates using the raw authorization header and correlation id, then requires the exact data-admin role', async () => {
+  test('authenticates using the raw authorization header and correlation id, then requires the reference-data.upload capability', async () => {
     const authenticate = vi.fn().mockResolvedValue({
       authenticated: true,
       actor: { actorId: 'a1', permissions: [] }
@@ -29,7 +29,7 @@ describe('#requireWriteAccess', () => {
     })
     expect(authorizeRole).toHaveBeenCalledWith({
       actorId: 'a1',
-      requiredRoleId: 'data-admin',
+      requiredCapability: 'reference-data.upload',
       correlationId: 'corr-1'
     })
     expect(actor).toEqual({ actorId: 'a1', permissions: [] })
@@ -51,7 +51,7 @@ describe('#requireWriteAccess', () => {
     expect(authorizeRole).not.toHaveBeenCalled()
   })
 
-  test('rejects an actor lacking the exact data-admin role (e.g. holding only reference-data.read)', async () => {
+  test('rejects an actor lacking the reference-data.upload capability (e.g. holding only reference-data.read)', async () => {
     const authenticate = vi.fn().mockResolvedValue({
       authenticated: true,
       actor: { actorId: 'a1', permissions: [] }

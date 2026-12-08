@@ -28,7 +28,7 @@
 | Validate candidate datasets           | Dry-run (`validateOnly`) of structural, canonical-normalisation and business-rule validation (duplicate codes, relationships, date ranges) | Data quality rules are domain knowledge of reference data                         | An admin checks a new ports file before release                               |
 | Publish new dataset versions          | Atomic full-collection replacement with immutable versions, idempotency and optimistic concurrency                                         | Guarantees consumers never see a half-published dataset                           | Admin releases new species list; rollback-safe on failure                     |
 | Keep data fresh and resilient         | Persists to object storage, hydrates memory at startup, periodically refreshes from the active manifest                                    | Keeps multiple instances consistent and fast                                      | A second instance picks up a new version within ~60 s                         |
-| Protect access                        | Requires a validated bearer token with `reference-data.read` / `reference-data.write` permissions                                          | Reference data writes must be restricted                                          | Only authorised admins may upload                                             |
+| Protect access                        | Requires a validated bearer token with `reference-data.read` / `reference-data.upload` permissions                                         | Reference data writes must be restricted                                          | Only authorised admins may upload                                             |
 | Operational visibility                | Health, readiness, dependency status, OpenAPI contract endpoints                                                                           | Platform probing and API discovery                                                | Platform readiness probe; developer fetches `/openapi.json`                   |
 
 ## Business Capabilities
@@ -174,7 +174,7 @@ standard JSON error envelope.
 
 **Data it owns.** Vessels, gears (categories, characteristics/measurements), ports, species (common and local names), map land, map statistical areas, derived map ports, the dataset manifest, and immutable versioned dataset releases. It holds no personal or transactional data.
 
-**Capabilities it owns.** Reference data querying and projection; geospatial layer serving; dataset validation (structure, normalisation, business rules); atomic, versioned dataset publication with idempotency and concurrency control; cache hydration/refresh across instances; permission enforcement (`reference-data.read` / `reference-data.write`) on its own endpoints; health/readiness and OpenAPI publication.
+**Capabilities it owns.** Reference data querying and projection; geospatial layer serving; dataset validation (structure, normalisation, business rules); atomic, versioned dataset publication with idempotency and concurrency control; cache hydration/refresh across instances; permission enforcement (`reference-data.read` / `reference-data.upload`) on its own endpoints; health/readiness and OpenAPI publication.
 
 **Capabilities it consumes.** Token validation against Microsoft Entra External ID; role/permission lookups from a User Profile / authorisation service; object storage for persistence. It does not call other business services for data.
 

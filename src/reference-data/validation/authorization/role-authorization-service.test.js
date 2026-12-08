@@ -15,13 +15,13 @@ import { createRoleDefinitionsCache } from './role-definitions-cache.js'
 import { createUserRoleCache } from './user-role-cache.js'
 
 const DEFINITIONS = new Map([
-  ['data-admin', ['reference-data.upload']],
-  ['read-only', ['reference-data.read']]
+  ['Skipper', ['reference-data.read', 'reference-data.upload']],
+  ['Observer', ['reference-data.read']]
 ])
 
 function fakeClient({
   roleDefinitionsResult = { ok: true, definitionsByRoleId: DEFINITIONS },
-  userRolesResult = { ok: true, roles: ['data-admin'] }
+  userRolesResult = { ok: true, roles: ['PH1234--Skipper'] }
 } = {}) {
   return {
     getRoleDefinitions: vi.fn().mockResolvedValue(roleDefinitionsResult),
@@ -44,23 +44,97 @@ function service({
 }
 
 describe('#authorizeRole allow/deny', () => {
-  test('authorises an actor who holds the required role', async () => {
+  test('authorises an actor who holds the required capability', async () => {
     const result = await service().authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin',
+      requiredCapability: 'reference-data.upload',
       correlationId: 'corr-1'
     })
 
     expect(result).toEqual({ authorised: true, correlationId: 'corr-1' })
   })
 
-  test('denies an actor who does not hold the required role', async () => {
+  test('ignores the vessel prefix and grants the capability of the role name', async () => {
+    const client = fakeClient({
+      userRolesResult: { ok: true, roles: ['AB99--Observer'] }
+    })
+
+    await expect(
+      service({ client }).authorizeRole({
+        actorId: 'user-1',
+        requiredCapability: 'reference-data.read'
+      })
+    ).resolves.toEqual({ authorised: true, correlationId: undefined })
+  })
+
+  test('denies a capability the role name does not grant, whatever the vessel', async () => {
+    const client = fakeClient({
+      userRolesResult: { ok: true, roles: ['PH1234--Observer'] }
+    })
+
+    await expect(
+      service({ client }).authorizeRole({
+        actorId: 'user-1',
+        requiredCapability: 'reference-data.upload'
+      })
+    ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
+  })
+
+  test('authorises when any one of several role entries grants the capability', async () => {
+    const client = fakeClient({
+      userRolesResult: {
+        ok: true,
+        roles: ['AB99--Unknown', 'PH1234--Observer', 'XY1--Skipper']
+      }
+    })
+
+    await expect(
+      service({ client }).authorizeRole({
+        actorId: 'user-1',
+        requiredCapability: 'reference-data.upload'
+      })
+    ).resolves.toEqual({ authorised: true, correlationId: undefined })
+  })
+
+  test.each([
+    ['a bare role without a vessel prefix', 'Skipper'],
+    ['an empty vessel part', '--Skipper'],
+    ['an empty role part', 'PH1234--'],
+    ['more than one separator', 'PH1234--Skipper--Extra'],
+    ['an unknown role name', 'PH1234--Unknown']
+  ])('grants nothing for %s', async (_label, entry) => {
+    const client = fakeClient({
+      userRolesResult: { ok: true, roles: [entry] }
+    })
+
+    await expect(
+      service({ client }).authorizeRole({
+        actorId: 'user-1',
+        requiredCapability: 'reference-data.read'
+      })
+    ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
+  })
+
+  test('ignores a malformed entry but still honours a valid one', async () => {
+    const client = fakeClient({
+      userRolesResult: { ok: true, roles: ['Skipper', 'PH1234--Skipper'] }
+    })
+
+    await expect(
+      service({ client }).authorizeRole({
+        actorId: 'user-1',
+        requiredCapability: 'reference-data.upload'
+      })
+    ).resolves.toEqual({ authorised: true, correlationId: undefined })
+  })
+
+  test('denies an actor who does not hold the required capability', async () => {
     const client = fakeClient({ userRolesResult: { ok: true, roles: [] } })
 
     await expect(
       service({ client }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
   })
@@ -71,23 +145,23 @@ describe('#authorizeRole allow/deny', () => {
     await expect(
       service({ client }).authorizeRole({
         actorId: 'unknown-user',
-        requiredRoleId: 'read-only'
+        requiredCapability: 'reference-data.read'
       })
     ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
   })
 
-  test('denies when the required role does not exist in the definitions catalogue', async () => {
+  test('denies a capability that no catalogue role grants', async () => {
     await expect(
       service().authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'not-a-real-role'
+        requiredCapability: 'reference-data.unknown'
       })
     ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
   })
 
-  test('requires both an actorId and a requiredRoleId', async () => {
+  test('requires both an actorId and a requiredCapability', async () => {
     await expect(
-      service().authorizeRole({ requiredRoleId: 'data-admin' })
+      service().authorizeRole({ requiredCapability: 'reference-data.upload' })
     ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
     await expect(
       service().authorizeRole({ actorId: 'user-1' })
@@ -100,10 +174,10 @@ describe('#authorizeRole allow/deny', () => {
     await expect(
       service({ client }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin',
+        requiredCapability: 'reference-data.upload',
         // Not part of the function's accepted contract, but asserts the
         // dependency call (not caller input) determines the outcome.
-        roles: ['data-admin']
+        roles: ['PH1234--Skipper']
       })
     ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
     expect(client.getUserRoles).toHaveBeenCalledWith(
@@ -121,7 +195,7 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     await expect(
       service({ client }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ).rejects.toThrow(
       expect.objectContaining({ code: 'authorization_service_unavailable' })
@@ -136,7 +210,7 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     await expect(
       service({ client }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ).rejects.toThrow(
       expect.objectContaining({ code: 'authorization_service_unavailable' })
@@ -160,7 +234,10 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     const result = await service({
       client,
       roleDefinitionsCache
-    }).authorizeRole({ actorId: 'user-1', requiredRoleId: 'data-admin' })
+    }).authorizeRole({
+      actorId: 'user-1',
+      requiredCapability: 'reference-data.upload'
+    })
 
     expect(result).toEqual({ authorised: true, correlationId: undefined })
     expect(client.getRoleDefinitions).toHaveBeenCalledTimes(1)
@@ -183,7 +260,7 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     await expect(
       service({ client, roleDefinitionsCache }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ).rejects.toThrow(
       expect.objectContaining({ code: 'authorization_service_unavailable' })
@@ -197,7 +274,7 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
       maximumEntries: 10,
       now: () => currentTime
     })
-    userRoleCache.set('user-1', ['data-admin'])
+    userRoleCache.set('user-1', ['PH1234--Skipper'])
     currentTime += 301 * 1000 // expired, no grace for user roles
 
     const client = fakeClient({
@@ -207,7 +284,7 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     await expect(
       service({ client, userRoleCache }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ).rejects.toThrow(
       expect.objectContaining({ code: 'authorization_service_unavailable' })
@@ -223,7 +300,7 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     await expect(
       service({ client, onFailure }).authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin',
+        requiredCapability: 'reference-data.upload',
         correlationId: 'corr-9'
       })
     ).rejects.toThrow()
@@ -246,7 +323,7 @@ describe('#authorizeRole caching behaviour', () => {
 
     await service({ client, roleDefinitionsCache }).authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
 
     expect(client.getRoleDefinitions).not.toHaveBeenCalled()
@@ -257,12 +334,12 @@ describe('#authorizeRole caching behaviour', () => {
       ttlSeconds: 300,
       maximumEntries: 10
     })
-    userRoleCache.set('user-1', ['data-admin'])
+    userRoleCache.set('user-1', ['PH1234--Skipper'])
     const client = fakeClient()
 
     await service({ client, userRoleCache }).authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
 
     expect(client.getUserRoles).not.toHaveBeenCalled()
@@ -277,11 +354,11 @@ describe('#authorizeRole caching behaviour', () => {
 
     await authService.authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
     await authService.authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
 
     expect(client.getRoleDefinitions).toHaveBeenCalledTimes(1)
@@ -294,11 +371,11 @@ describe('#authorizeRole caching behaviour', () => {
     await Promise.all([
       authService.authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       }),
       authService.authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ])
 
@@ -312,11 +389,11 @@ describe('#authorizeRole caching behaviour', () => {
     await Promise.all([
       authService.authorizeRole({
         actorId: 'user-1',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       }),
       authService.authorizeRole({
         actorId: 'user-2',
-        requiredRoleId: 'data-admin'
+        requiredCapability: 'reference-data.upload'
       })
     ])
 
@@ -335,7 +412,7 @@ describe('#authorizeRole caching behaviour', () => {
 
     await service({ client, roleDefinitionsCache }).authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
 
     expect(roleDefinitionsCache.get().definitionsByRoleId).toBe(DEFINITIONS)
@@ -351,11 +428,11 @@ describe('#authorizeRole cache metrics', () => {
 
     await authService.authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
     await authService.authorizeRole({
       actorId: 'user-1',
-      requiredRoleId: 'data-admin'
+      requiredCapability: 'reference-data.upload'
     })
 
     expect(recordCounter).toHaveBeenCalledWith(

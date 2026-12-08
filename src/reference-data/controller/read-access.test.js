@@ -29,7 +29,7 @@ describe('#requireReadAccess', () => {
     })
     expect(authorizeRole).toHaveBeenCalledWith({
       actorId: 'a1',
-      requiredRoleId: 'reference-data.read',
+      requiredCapability: 'reference-data.read',
       correlationId: 'corr-1'
     })
     expect(actor).toEqual({ actorId: 'a1', permissions: [] })

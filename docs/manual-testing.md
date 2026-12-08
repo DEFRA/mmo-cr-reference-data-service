@@ -344,7 +344,7 @@ curl -s "$BASE_URL/api/v1/reference-data/map/ports?code=GBPLY" \
 
 ## 12. Validation-only upload
 
-Requires `reference-data.write`. Copy a seed collection to a scratch file, tweak it if you want to
+Requires `reference-data.upload`. Copy a seed collection to a scratch file, tweak it if you want to
 see a validation failure, then upload with `validateOnly=true` (never persists):
 
 ```bash
