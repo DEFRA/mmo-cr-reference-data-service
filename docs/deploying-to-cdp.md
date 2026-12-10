@@ -148,8 +148,7 @@ environment are deliberately separate steps on CDP (see [§6](#6-deploying-a-bui
   live incident (S3/Floci-equivalent reachability, Authentication Service config state).
 - **Logs**: structured ECS-format JSON (`@elastic/ecs-pino-format`) is emitted to stdout in every
   deployed environment and picked up by the platform's standard log shipping — no extra
-  configuration required. Verify `LOG_FORMAT` was not accidentally overridden to `pino-pretty` in
-  a deployed environment (`ecs` is already the production default).
+  configuration required. ECS is the only supported format; `pino-pretty` has been removed.
 - **Metrics**: `@defra/cdp-metrics` pushes AWS EMF metrics automatically once deployed (no
   `AWS_EMF_ENVIRONMENT=Local` override present outside local dev/compose) — visible in the
   platform's CloudWatch/Grafana dashboards under the `reference_data_*` metric names documented in

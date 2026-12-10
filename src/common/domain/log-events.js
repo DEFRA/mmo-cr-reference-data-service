@@ -36,5 +36,11 @@ export const LOG_EVENTS = Object.freeze({
 
   QUERY_COMPLETED: 'reference_data.query_completed',
 
+  AUTHENTICATION_STAGE_SUCCEEDED:
+    'reference_data.authentication_stage_succeeded',
+  AUTHENTICATION_STAGE_FAILED: 'reference_data.authentication_stage_failed',
+  AUTHORIZATION_STAGE_SUCCEEDED: 'reference_data.authorization_stage_succeeded',
+  AUTHORIZATION_STAGE_FAILED: 'reference_data.authorization_stage_failed',
+
   AUDIT_DELIVERY_FAILED: 'reference_data.audit_delivery_failed'
 })

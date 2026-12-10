@@ -33,13 +33,15 @@ function service({
   client = fakeClient(),
   roleDefinitionsCache = createRoleDefinitionsCache({ ttlSeconds: 300 }),
   userRoleCache = createUserRoleCache({ ttlSeconds: 300, maximumEntries: 10 }),
-  onFailure
+  onFailure,
+  onSuccess
 } = {}) {
   return createRoleAuthorizationService({
     client,
     roleDefinitionsCache,
     userRoleCache,
-    onFailure
+    onFailure,
+    onSuccess
   })
 }
 
@@ -294,7 +296,12 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
   test('reports a safe, structured failure without exposing dependency bodies or identity credentials', async () => {
     const onFailure = vi.fn()
     const client = fakeClient({
-      roleDefinitionsResult: { ok: false, code: 'unavailable', message: 'x' }
+      roleDefinitionsResult: {
+        ok: false,
+        code: 'unavailable',
+        message: 'x',
+        reason: 'http-500'
+      }
     })
 
     await expect(
@@ -308,8 +315,71 @@ describe('#authorizeRole dependency failure and 503 mapping', () => {
     expect(onFailure).toHaveBeenCalledWith({
       stage: 'role-definitions',
       code: 'unavailable',
+      reason: 'http-500',
       correlationId: 'corr-9'
     })
+  })
+
+  test('reports a capability-check failure when the actor lacks the capability', async () => {
+    const onFailure = vi.fn()
+    const client = fakeClient({
+      userRolesResult: { ok: true, roles: ['AB99--Observer'] }
+    })
+
+    await expect(
+      service({ client, onFailure }).authorizeRole({
+        actorId: 'user-1',
+        requiredCapability: 'reference-data.upload',
+        correlationId: 'corr-10'
+      })
+    ).rejects.toThrow(expect.objectContaining({ code: 'forbidden' }))
+
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({
+      stage: 'capability-check',
+      code: 'forbidden',
+      reason: 'capability-not-held',
+      requiredCapability: 'reference-data.upload',
+      correlationId: 'corr-10'
+    })
+  })
+})
+
+describe('#authorizeRole stage success reporting', () => {
+  test('reports each stage as successful, with the data source, when authorised', async () => {
+    const onSuccess = vi.fn()
+    const onFailure = vi.fn()
+
+    await service({ onSuccess, onFailure }).authorizeRole({
+      actorId: 'user-1',
+      requiredCapability: 'reference-data.read',
+      correlationId: 'corr-11'
+    })
+
+    expect(onFailure).not.toHaveBeenCalled()
+    expect(onSuccess.mock.calls.map(([event]) => event)).toEqual([
+      { stage: 'role-definitions', source: 'live', correlationId: 'corr-11' },
+      { stage: 'user-roles', source: 'live', correlationId: 'corr-11' },
+      {
+        stage: 'capability-check',
+        requiredCapability: 'reference-data.read',
+        correlationId: 'corr-11'
+      }
+    ])
+  })
+
+  test('reports a cache source when data is served from a fresh cache', async () => {
+    const roleDefinitionsCache = createRoleDefinitionsCache({ ttlSeconds: 300 })
+    roleDefinitionsCache.set(DEFINITIONS)
+    const onSuccess = vi.fn()
+
+    await service({ roleDefinitionsCache, onSuccess }).authorizeRole({
+      actorId: 'user-1',
+      requiredCapability: 'reference-data.read'
+    })
+
+    expect(onSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: 'role-definitions', source: 'cache' })
+    )
   })
 })
 

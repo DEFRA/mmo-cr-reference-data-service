@@ -12,6 +12,15 @@ import { createAuthenticationClientContract } from '#/common/contracts/authentic
 import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
 
 const BEARER_PREFIX = 'Bearer '
+
+// Ordered stages of Entra token authentication, reported to the onSuccess /
+// onFailure hooks so every step's outcome can be logged.
+export const AUTH_STAGES = Object.freeze({
+  TOKEN_EXTRACTION: 'token-extraction',
+  METADATA_RESOLUTION: 'metadata-resolution',
+  TOKEN_VERIFICATION: 'token-verification',
+  IDENTIFIER_CLAIM: 'identifier-claim'
+})
 const SAFE_FAILURE_MESSAGE = 'The supplied token is invalid or expired.'
 
 /**
@@ -59,6 +68,7 @@ const FAILURE_REASON_CHECKS = Object.freeze([
   [joseErrors.JWSSignatureVerificationFailed, 'signature'],
   [joseErrors.JWKSNoMatchingKey, 'unknown-key'],
   [joseErrors.JWKSTimeout, 'metadata-timeout'],
+  [joseErrors.JWKSInvalid, 'jwks-invalid'],
   [joseErrors.JWSInvalid, 'malformed'],
   [joseErrors.JWTInvalid, 'malformed']
 ])
@@ -92,8 +102,11 @@ function categorizeFailure(error) {
  * @param {string} options.identifierClaim name of the stable identifier claim
  * @param {{getKeyResolver: Function}} options.metadataResolver see
  *   `createEntraMetadataResolver`
- * @param {Function} [options.onFailure] optional `({ reason, correlationId }) =>
- *   void` hook for structured, safe-category logging by the caller
+ * @param {Function} [options.onFailure] optional `({ stage, reason, detail?,
+ *   correlationId }) => void` hook for structured, safe-category logging of a
+ *   failed authentication stage by the caller
+ * @param {Function} [options.onSuccess] optional `({ stage, correlationId }) =>
+ *   void` hook invoked as each authentication stage completes successfully
  */
 export function createEntraTokenAuthenticator({
   issuer,
@@ -101,22 +114,34 @@ export function createEntraTokenAuthenticator({
   allowedAlgorithms,
   identifierClaim,
   metadataResolver,
-  onFailure = () => {}
+  onFailure = () => {},
+  onSuccess = () => {}
 } = {}) {
   async function authenticate({ authorizationHeader, correlationId } = {}) {
     const token = extractBearerToken(authorizationHeader)
     if (!token) {
-      onFailure({ reason: 'missing-token', correlationId })
+      onFailure({
+        stage: AUTH_STAGES.TOKEN_EXTRACTION,
+        reason: 'missing-token',
+        correlationId
+      })
       return toFailure(correlationId)
     }
+    onSuccess({ stage: AUTH_STAGES.TOKEN_EXTRACTION, correlationId })
 
     let keyResolver
     try {
       keyResolver = await metadataResolver.getKeyResolver()
-    } catch {
-      onFailure({ reason: 'metadata-unavailable', correlationId })
+    } catch (error) {
+      onFailure({
+        stage: AUTH_STAGES.METADATA_RESOLUTION,
+        reason: 'metadata-unavailable',
+        detail: error?.detail,
+        correlationId
+      })
       return toFailure(correlationId)
     }
+    onSuccess({ stage: AUTH_STAGES.METADATA_RESOLUTION, correlationId })
 
     let verifyResult
     try {
@@ -126,18 +151,28 @@ export function createEntraTokenAuthenticator({
         algorithms: allowedAlgorithms
       })
     } catch (error) {
-      onFailure({ reason: categorizeFailure(error), correlationId })
+      onFailure({
+        stage: AUTH_STAGES.TOKEN_VERIFICATION,
+        reason: categorizeFailure(error),
+        correlationId
+      })
       return toFailure(correlationId)
     }
+    onSuccess({ stage: AUTH_STAGES.TOKEN_VERIFICATION, correlationId })
     const { payload } = verifyResult
 
     // The stable identifier is read only from the cryptographically validated
     // payload — caller-supplied identity data is never consulted.
     const actorId = payload[identifierClaim]
     if (typeof actorId !== 'string' || actorId.length === 0) {
-      onFailure({ reason: 'missing-identifier', correlationId })
+      onFailure({
+        stage: AUTH_STAGES.IDENTIFIER_CLAIM,
+        reason: 'missing-identifier',
+        correlationId
+      })
       return toFailure(correlationId)
     }
+    onSuccess({ stage: AUTH_STAGES.IDENTIFIER_CLAIM, correlationId })
 
     return {
       authenticated: true,

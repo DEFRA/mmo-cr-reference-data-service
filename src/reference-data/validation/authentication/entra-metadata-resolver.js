@@ -11,6 +11,18 @@ import {
   METRIC_NAMES
 } from '#/common/helpers/observability/metrics.js'
 
+// Errors raised here carry a short, safe `detail` category (never the response
+// body, URL or raw cause) so callers can log why metadata resolution failed.
+function metadataError(message, detail) {
+  const error = new Error(message)
+  error.detail = detail
+  return error
+}
+
+function categorizeFetchError(cause) {
+  return cause?.name === 'AbortError' ? 'timeout' : 'network-error'
+}
+
 async function fetchMetadataDocument({
   metadataUrl,
   requestTimeoutMs,
@@ -21,23 +33,40 @@ async function fetchMetadataDocument({
   let response
   try {
     response = await fetchFn(metadataUrl, { signal: controller.signal })
+  } catch (cause) {
+    throw metadataError(
+      'Entra OIDC metadata request could not be completed',
+      categorizeFetchError(cause)
+    )
   } finally {
     clearTimeout(timer)
   }
 
   if (!response.ok) {
-    throw new Error(
-      `Entra OIDC metadata request failed with status ${response.status}`
+    throw metadataError(
+      `Entra OIDC metadata request failed with status ${response.status}`,
+      `http-${response.status}`
     )
   }
 
-  const body = await response.json()
+  let body
+  try {
+    body = await response.json()
+  } catch {
+    throw metadataError(
+      'Entra OIDC metadata document is not valid JSON',
+      'invalid-response'
+    )
+  }
   if (
     !body ||
     typeof body.jwks_uri !== 'string' ||
     body.jwks_uri.length === 0
   ) {
-    throw new Error('Entra OIDC metadata document is missing jwks_uri')
+    throw metadataError(
+      'Entra OIDC metadata document is missing jwks_uri',
+      'missing-jwks-uri'
+    )
   }
 
   return { jwksUri: body.jwks_uri }

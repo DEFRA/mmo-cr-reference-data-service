@@ -47,8 +47,10 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function unavailable(message) {
-  return { ok: false, code: 'unavailable', message }
+// `reason` is a short, safe category (never a response body or URL) that lets the
+// caller log why the User Profile Service could not be used.
+function unavailable(message, reason) {
+  return { ok: false, code: 'unavailable', message, reason }
 }
 
 function isNonEmptyString(value) {
@@ -57,6 +59,8 @@ function isNonEmptyString(value) {
 
 const MALFORMED_RESPONSE_MESSAGE =
   'User Profile Service returned a malformed response.'
+const REASON_MALFORMED_RESPONSE = 'malformed-response'
+const REASON_NOT_CONFIGURED = 'not-configured'
 
 function isValidRoleDefinition(role) {
   return (
@@ -146,6 +150,7 @@ async function attemptRequest(options, { url, correlationId }) {
       `User Profile Service responded with status ${response.status}`
     )
     error.retryableStatus = RETRYABLE_STATUSES.has(response.status)
+    error.reason = `http-${response.status}`
     throw error
   }
 
@@ -153,9 +158,16 @@ async function attemptRequest(options, { url, correlationId }) {
   try {
     body = await response.json()
   } catch {
-    return unavailable(MALFORMED_RESPONSE_MESSAGE)
+    return unavailable(MALFORMED_RESPONSE_MESSAGE, REASON_MALFORMED_RESPONSE)
   }
   return { ok: true, body }
+}
+
+function categorizeRequestError(cause) {
+  if (cause.reason) {
+    return cause.reason
+  }
+  return cause.name === 'AbortError' ? 'timeout' : 'network-error'
 }
 
 async function requestWithRetry(options, { url, correlationId }) {
@@ -167,13 +179,16 @@ async function requestWithRetry(options, { url, correlationId }) {
     } catch (cause) {
       const isLastAttempt = attempt === retryCount
       if (isLastAttempt || cause.retryableStatus === false) {
-        return unavailable('User Profile Service is unavailable.')
+        return unavailable(
+          'User Profile Service is unavailable.',
+          categorizeRequestError(cause)
+        )
       }
       await sleep(retryDelayMs)
     }
   }
 
-  return unavailable('User Profile Service is unavailable.')
+  return unavailable('User Profile Service is unavailable.', 'network-error')
 }
 
 /**
@@ -201,10 +216,16 @@ export function createUserProfileServiceClient({
 
   async function getUserRoles({ entraObjectId, correlationId } = {}) {
     if (!entraObjectId) {
-      return unavailable('A validated Entra identifier is required.')
+      return unavailable(
+        'A validated Entra identifier is required.',
+        'missing-identifier'
+      )
     }
     if (!userRolesUrlTemplate) {
-      return unavailable('User Profile Service is not configured.')
+      return unavailable(
+        'User Profile Service is not configured.',
+        REASON_NOT_CONFIGURED
+      )
     }
 
     const url = userRolesUrlTemplate.replace(
@@ -220,7 +241,10 @@ export function createUserProfileServiceClient({
 
     const parsed = parseUserRolesBody(result.body, entraObjectId)
     if (!parsed) {
-      const outcome = unavailable(MALFORMED_RESPONSE_MESSAGE)
+      const outcome = unavailable(
+        MALFORMED_RESPONSE_MESSAGE,
+        REASON_MALFORMED_RESPONSE
+      )
       recordUpsOutcome(OPERATION_USER_ROLES, startedAt, outcome)
       return outcome
     }
@@ -230,7 +254,10 @@ export function createUserProfileServiceClient({
 
   async function getRoleDefinitions({ correlationId } = {}) {
     if (!roleDefinitionsUrl || !serviceId) {
-      return unavailable('User Profile Service is not configured.')
+      return unavailable(
+        'User Profile Service is not configured.',
+        REASON_NOT_CONFIGURED
+      )
     }
 
     const startedAt = Date.now()
@@ -245,7 +272,10 @@ export function createUserProfileServiceClient({
 
     const parsed = parseRoleDefinitionsBody(result.body, serviceId)
     if (!parsed) {
-      const outcome = unavailable(MALFORMED_RESPONSE_MESSAGE)
+      const outcome = unavailable(
+        MALFORMED_RESPONSE_MESSAGE,
+        REASON_MALFORMED_RESPONSE
+      )
       recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, outcome)
       return outcome
     }
