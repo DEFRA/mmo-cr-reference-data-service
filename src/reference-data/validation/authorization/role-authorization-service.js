@@ -55,6 +55,18 @@ function raiseAuthorizationError(code, message) {
   throw error
 }
 
+// Failure to resolve dependency data from any usable cache or live call is a 503,
+// never a silent denial or grant (the failing stage has already been reported).
+function requireResolvedData(data) {
+  if (!data) {
+    raiseAuthorizationError(
+      SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
+      'Authorization data is unavailable.'
+    )
+  }
+  return data
+}
+
 // Resolves the role-definitions catalogue: cache-first, with concurrent-refresh
 // deduplication and a stale-but-within-grace resilience fallback on failure.
 function createDefinitionsResolver({
@@ -167,6 +179,19 @@ function createUserRolesResolver({
   }
 }
 
+// Wraps the optional logging hooks so stages can report outcomes without
+// checking whether a hook was supplied.
+function createReporters({ onFailure, onSuccess }) {
+  return {
+    reportFailure(stage, code, correlationId, reason, details) {
+      onFailure?.({ stage, code, reason, correlationId, ...details })
+    },
+    reportSuccess(stage, correlationId, details) {
+      onSuccess?.({ stage, correlationId, ...details })
+    }
+  }
+}
+
 /**
  * @param {Object} dependencies
  * @param {ReturnType<import('./user-profile-service-client.js').createUserProfileServiceClient>} dependencies.client
@@ -186,13 +211,10 @@ export function createRoleAuthorizationService({
   onFailure,
   onSuccess
 } = {}) {
-  function reportFailure(stage, code, correlationId, reason, details) {
-    onFailure?.({ stage, code, reason, correlationId, ...details })
-  }
-
-  function reportSuccess(stage, correlationId, details) {
-    onSuccess?.({ stage, correlationId, ...details })
-  }
+  const { reportFailure, reportSuccess } = createReporters({
+    onFailure,
+    onSuccess
+  })
 
   const resolveDefinitions = createDefinitionsResolver({
     client,
@@ -236,20 +258,12 @@ export function createRoleAuthorizationService({
       )
     }
 
-    const definitionsByRoleId = await resolveDefinitions(correlationId)
-    if (!definitionsByRoleId) {
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
-        'Authorization data is unavailable.'
-      )
-    }
-    const roles = await resolveUserRoles(actorId, correlationId)
-    if (!roles) {
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
-        'Authorization data is unavailable.'
-      )
-    }
+    const definitionsByRoleId = requireResolvedData(
+      await resolveDefinitions(correlationId)
+    )
+    const roles = requireResolvedData(
+      await resolveUserRoles(actorId, correlationId)
+    )
     if (!holdsCapability(roles, definitionsByRoleId, requiredCapability)) {
       reportFailure(
         AUTHORIZATION_STAGES.CAPABILITY_CHECK,

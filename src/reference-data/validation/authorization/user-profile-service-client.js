@@ -191,6 +191,29 @@ async function requestWithRetry(options, { url, correlationId }) {
   return unavailable('User Profile Service is unavailable.', 'network-error')
 }
 
+// Requests, strictly parses and records metrics for one UPS operation. `parse`
+// returns the validated result fields or null when the body is malformed.
+async function fetchParsed(options, { operation, url, correlationId, parse }) {
+  const startedAt = Date.now()
+  const result = await requestWithRetry(options, { url, correlationId })
+  if (!result.ok) {
+    recordUpsOutcome(operation, startedAt, result)
+    return result
+  }
+
+  const parsed = parse(result.body)
+  if (!parsed) {
+    const outcome = unavailable(
+      MALFORMED_RESPONSE_MESSAGE,
+      REASON_MALFORMED_RESPONSE
+    )
+    recordUpsOutcome(operation, startedAt, outcome)
+    return outcome
+  }
+  recordUpsOutcome(operation, startedAt, { ok: true })
+  return { ok: true, ...parsed }
+}
+
 /**
  * Minimal User Profile Service HTTP client. Constructing this client performs no
  * network call; every request is only made when the corresponding method is
@@ -228,28 +251,15 @@ export function createUserProfileServiceClient({
       )
     }
 
-    const url = userRolesUrlTemplate.replace(
-      '{entraObjectId}',
-      encodeURIComponent(entraObjectId)
-    )
-    const startedAt = Date.now()
-    const result = await requestWithRetry(options, { url, correlationId })
-    if (!result.ok) {
-      recordUpsOutcome(OPERATION_USER_ROLES, startedAt, result)
-      return result
-    }
-
-    const parsed = parseUserRolesBody(result.body, entraObjectId)
-    if (!parsed) {
-      const outcome = unavailable(
-        MALFORMED_RESPONSE_MESSAGE,
-        REASON_MALFORMED_RESPONSE
-      )
-      recordUpsOutcome(OPERATION_USER_ROLES, startedAt, outcome)
-      return outcome
-    }
-    recordUpsOutcome(OPERATION_USER_ROLES, startedAt, { ok: true })
-    return { ok: true, roles: parsed.roles }
+    return fetchParsed(options, {
+      operation: OPERATION_USER_ROLES,
+      url: userRolesUrlTemplate.replace(
+        '{entraObjectId}',
+        encodeURIComponent(entraObjectId)
+      ),
+      correlationId,
+      parse: (body) => parseUserRolesBody(body, entraObjectId)
+    })
   }
 
   async function getRoleDefinitions({ correlationId } = {}) {
@@ -260,27 +270,12 @@ export function createUserProfileServiceClient({
       )
     }
 
-    const startedAt = Date.now()
-    const result = await requestWithRetry(options, {
+    return fetchParsed(options, {
+      operation: OPERATION_ROLE_DEFINITIONS,
       url: roleDefinitionsUrl,
-      correlationId
+      correlationId,
+      parse: (body) => parseRoleDefinitionsBody(body, serviceId)
     })
-    if (!result.ok) {
-      recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, result)
-      return result
-    }
-
-    const parsed = parseRoleDefinitionsBody(result.body, serviceId)
-    if (!parsed) {
-      const outcome = unavailable(
-        MALFORMED_RESPONSE_MESSAGE,
-        REASON_MALFORMED_RESPONSE
-      )
-      recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, outcome)
-      return outcome
-    }
-    recordUpsOutcome(OPERATION_ROLE_DEFINITIONS, startedAt, { ok: true })
-    return { ok: true, definitionsByRoleId: parsed.definitionsByRoleId }
   }
 
   return { getUserRoles, getRoleDefinitions }
