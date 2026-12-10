@@ -170,25 +170,23 @@ function categorizeRequestError(cause) {
   return cause.name === 'AbortError' ? 'timeout' : 'network-error'
 }
 
-async function requestWithRetry(options, { url, correlationId }) {
-  const { retryCount, retryDelayMs } = options
-
-  for (let attempt = 0; attempt <= retryCount; attempt += 1) {
-    try {
-      return await attemptRequest(options, { url, correlationId })
-    } catch (cause) {
-      const isLastAttempt = attempt === retryCount
-      if (isLastAttempt || cause.retryableStatus === false) {
-        return unavailable(
-          'User Profile Service is unavailable.',
-          categorizeRequestError(cause)
-        )
-      }
-      await sleep(retryDelayMs)
+// Retries retryable failures up to `retryCount` times, `retryDelayMs` apart. Each
+// attempt depends on the previous one failing, so it is expressed as a bounded
+// recursion rather than an awaited loop.
+async function requestWithRetry(options, request, attempt = 0) {
+  try {
+    return await attemptRequest(options, request)
+  } catch (cause) {
+    const isLastAttempt = attempt >= options.retryCount
+    if (isLastAttempt || cause.retryableStatus === false) {
+      return unavailable(
+        'User Profile Service is unavailable.',
+        categorizeRequestError(cause)
+      )
     }
+    await sleep(options.retryDelayMs)
+    return requestWithRetry(options, request, attempt + 1)
   }
-
-  return unavailable('User Profile Service is unavailable.', 'network-error')
 }
 
 // Requests, strictly parses and records metrics for one UPS operation. `parse`

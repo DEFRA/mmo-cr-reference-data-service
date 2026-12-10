@@ -177,6 +177,25 @@ describe('#getUserRoles', () => {
     expect(result.ok).toBe(false)
   })
 
+  test('succeeds when a retried attempt recovers from a retryable status', async () => {
+    fetchMock.mockResponseOnce('', { status: 503 }).mockResponseOnce(
+      JSON.stringify({
+        schemaVersion: '1.0',
+        definitionsVersion: '1',
+        userId: 'user-1',
+        roles: ['PH1--Skipper']
+      })
+    )
+
+    const result = await client({
+      retryCount: 2,
+      retryDelayMs: 0
+    }).getUserRoles({ entraObjectId: 'user-1' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result).toEqual({ ok: true, roles: ['PH1--Skipper'] })
+  })
+
   test('a non-retryable status (e.g. 404) is not retried', async () => {
     fetchMock.mockResponseOnce('', { status: 404 })
 
