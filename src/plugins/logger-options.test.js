@@ -19,3 +19,13 @@ describe('#loggerOptions', () => {
     expect(loggerOptions.mixin()).toEqual({})
   })
 })
+
+describe('#loggerOptions format', () => {
+  test('always emits ECS-formatted logs with no pino transport', async () => {
+    const { loggerOptions } = await import('./logger-options.js')
+
+    expect(loggerOptions).not.toHaveProperty('transport')
+    expect(loggerOptions.messageKey).toBe('message')
+    expect(loggerOptions.formatters).toBeDefined()
+  })
+})

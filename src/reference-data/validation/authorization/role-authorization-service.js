@@ -19,6 +19,14 @@ import {
 
 const ROLE_ENTRY_SEPARATOR = '--'
 
+// Ordered stages of role authorization, reported to the onSuccess / onFailure
+// hooks so every step's outcome can be logged.
+export const AUTHORIZATION_STAGES = Object.freeze({
+  ROLE_DEFINITIONS: 'role-definitions',
+  USER_ROLES: 'user-roles',
+  CAPABILITY_CHECK: 'capability-check'
+})
+
 // Returns the role name from a `{vesselId}--{roleName}` entry, or null when the
 // entry is not exactly two non-empty parts (fails closed: grants nothing).
 function extractRoleName(entry) {
@@ -47,9 +55,26 @@ function raiseAuthorizationError(code, message) {
   throw error
 }
 
+// Failure to resolve dependency data from any usable cache or live call is a 503,
+// never a silent denial or grant (the failing stage has already been reported).
+function requireResolvedData(data) {
+  if (!data) {
+    raiseAuthorizationError(
+      SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
+      'Authorization data is unavailable.'
+    )
+  }
+  return data
+}
+
 // Resolves the role-definitions catalogue: cache-first, with concurrent-refresh
 // deduplication and a stale-but-within-grace resilience fallback on failure.
-function createDefinitionsResolver({ client, cache, reportFailure }) {
+function createDefinitionsResolver({
+  client,
+  cache,
+  reportFailure,
+  reportSuccess
+}) {
   let inFlight = null
 
   return async function resolveDefinitions(correlationId) {
@@ -57,6 +82,9 @@ function createDefinitionsResolver({ client, cache, reportFailure }) {
     if (cached && !cached.isStale) {
       recordCounter(METRIC_NAMES.ROLE_DEFINITIONS_CACHE_LOOKUPS_TOTAL, 1, {
         result: 'hit'
+      })
+      reportSuccess(AUTHORIZATION_STAGES.ROLE_DEFINITIONS, correlationId, {
+        source: 'cache'
       })
       return cached.definitionsByRoleId
     }
@@ -73,20 +101,39 @@ function createDefinitionsResolver({ client, cache, reportFailure }) {
     const result = await inFlight
     if (result.ok) {
       cache.set(result.definitionsByRoleId)
+      reportSuccess(AUTHORIZATION_STAGES.ROLE_DEFINITIONS, correlationId, {
+        source: 'live'
+      })
       return result.definitionsByRoleId
     }
 
-    reportFailure('role-definitions', result.code, correlationId)
+    reportFailure(
+      AUTHORIZATION_STAGES.ROLE_DEFINITIONS,
+      result.code,
+      correlationId,
+      result.reason
+    )
     // A stale-but-within-grace entry remains usable as a resilience fallback;
     // an absent/expired-beyond-grace entry leaves nothing usable.
-    return cached ? cached.definitionsByRoleId : null
+    if (cached) {
+      reportSuccess(AUTHORIZATION_STAGES.ROLE_DEFINITIONS, correlationId, {
+        source: 'stale-cache'
+      })
+      return cached.definitionsByRoleId
+    }
+    return null
   }
 }
 
 // Resolves an actor's assigned roles: cache-first, with concurrent-refresh
 // deduplication per actor. No staleness grace — per-user role assignments can
 // change at any time, so a failed refresh never falls back to expired data.
-function createUserRolesResolver({ client, cache, reportFailure }) {
+function createUserRolesResolver({
+  client,
+  cache,
+  reportFailure,
+  reportSuccess
+}) {
   const inFlight = new Map()
 
   return async function resolveUserRoles(entraObjectId, correlationId) {
@@ -94,6 +141,9 @@ function createUserRolesResolver({ client, cache, reportFailure }) {
     if (cached) {
       recordCounter(METRIC_NAMES.USER_ROLE_CACHE_LOOKUPS_TOTAL, 1, {
         result: 'hit'
+      })
+      reportSuccess(AUTHORIZATION_STAGES.USER_ROLES, correlationId, {
+        source: 'cache'
       })
       return cached
     }
@@ -112,12 +162,33 @@ function createUserRolesResolver({ client, cache, reportFailure }) {
 
     const result = await inFlight.get(entraObjectId)
     if (!result.ok) {
-      reportFailure('user-roles', result.code, correlationId)
+      reportFailure(
+        AUTHORIZATION_STAGES.USER_ROLES,
+        result.code,
+        correlationId,
+        result.reason
+      )
       return null // no staleness grace for per-user role assignments
     }
 
     cache.set(entraObjectId, result.roles)
+    reportSuccess(AUTHORIZATION_STAGES.USER_ROLES, correlationId, {
+      source: 'live'
+    })
     return result.roles
+  }
+}
+
+// Wraps the optional logging hooks so stages can report outcomes without
+// checking whether a hook was supplied.
+function createReporters({ onFailure, onSuccess }) {
+  return {
+    reportFailure(stage, code, correlationId, reason, details) {
+      onFailure?.({ stage, code, reason, correlationId, ...details })
+    },
+    reportSuccess(stage, correlationId, details) {
+      onSuccess?.({ stage, correlationId, ...details })
+    }
   }
 }
 
@@ -126,29 +197,36 @@ function createUserRolesResolver({ client, cache, reportFailure }) {
  * @param {ReturnType<import('./user-profile-service-client.js').createUserProfileServiceClient>} dependencies.client
  * @param {ReturnType<import('./role-definitions-cache.js').createRoleDefinitionsCache>} dependencies.roleDefinitionsCache
  * @param {ReturnType<import('./user-role-cache.js').createUserRoleCache>} dependencies.userRoleCache
- * @param {(event: {stage: string, code: string, correlationId?: string}) => void} [dependencies.onFailure]
+ * @param {(event: {stage: string, code: string, reason?: string, correlationId?: string}) => void} [dependencies.onFailure]
  *   Safe, structured failure hook for logging. Never receives tokens or raw
  *   User Profile Service response bodies.
+ * @param {(event: {stage: string, source?: string, requiredCapability?: string, correlationId?: string}) => void} [dependencies.onSuccess]
+ *   Safe, structured hook invoked as each authorization stage completes
+ *   successfully (`source` is `cache`, `live` or `stale-cache` for data stages).
  */
 export function createRoleAuthorizationService({
   client,
   roleDefinitionsCache,
   userRoleCache,
-  onFailure
+  onFailure,
+  onSuccess
 } = {}) {
-  function reportFailure(stage, code, correlationId) {
-    onFailure?.({ stage, code, correlationId })
-  }
+  const { reportFailure, reportSuccess } = createReporters({
+    onFailure,
+    onSuccess
+  })
 
   const resolveDefinitions = createDefinitionsResolver({
     client,
     cache: roleDefinitionsCache,
-    reportFailure
+    reportFailure,
+    reportSuccess
   })
   const resolveUserRoles = createUserRolesResolver({
     client,
     cache: userRoleCache,
-    reportFailure
+    reportFailure,
+    reportSuccess
   })
 
   /**
@@ -167,33 +245,42 @@ export function createRoleAuthorizationService({
     correlationId
   } = {}) {
     if (!actorId || !requiredCapability) {
+      reportFailure(
+        AUTHORIZATION_STAGES.CAPABILITY_CHECK,
+        SERVICE_ERROR_CODES.FORBIDDEN,
+        correlationId,
+        'missing-actor-or-capability',
+        { requiredCapability }
+      )
       raiseAuthorizationError(
         SERVICE_ERROR_CODES.FORBIDDEN,
         'Authorization requires an authenticated actor and a required capability.'
       )
     }
 
-    const definitionsByRoleId = await resolveDefinitions(correlationId)
-    if (!definitionsByRoleId) {
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
-        'Authorization data is unavailable.'
-      )
-    }
-    const roles = await resolveUserRoles(actorId, correlationId)
-    if (!roles) {
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.AUTHORIZATION_SERVICE_UNAVAILABLE,
-        'Authorization data is unavailable.'
-      )
-    }
+    const definitionsByRoleId = requireResolvedData(
+      await resolveDefinitions(correlationId)
+    )
+    const roles = requireResolvedData(
+      await resolveUserRoles(actorId, correlationId)
+    )
     if (!holdsCapability(roles, definitionsByRoleId, requiredCapability)) {
+      reportFailure(
+        AUTHORIZATION_STAGES.CAPABILITY_CHECK,
+        SERVICE_ERROR_CODES.FORBIDDEN,
+        correlationId,
+        'capability-not-held',
+        { requiredCapability }
+      )
       raiseAuthorizationError(
         SERVICE_ERROR_CODES.FORBIDDEN,
         'The actor does not hold the required capability.'
       )
     }
 
+    reportSuccess(AUTHORIZATION_STAGES.CAPABILITY_CHECK, correlationId, {
+      requiredCapability
+    })
     return { authorised: true, correlationId }
   }
 

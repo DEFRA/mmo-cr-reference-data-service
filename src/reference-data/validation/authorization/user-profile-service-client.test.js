@@ -109,7 +109,8 @@ describe('#getUserRoles', () => {
     expect(result).toEqual({
       ok: false,
       code: 'unavailable',
-      message: expect.any(String)
+      message: expect.any(String),
+      reason: 'malformed-response'
     })
   })
 
@@ -131,7 +132,7 @@ describe('#getUserRoles', () => {
     expect(result.ok).toBe(false)
   })
 
-  test('a non-OK response is reported as unavailable', async () => {
+  test('a non-OK response is reported as unavailable with its status as the reason', async () => {
     fetchMock.mockResponseOnce('', { status: 500 })
 
     const result = await client().getUserRoles({ entraObjectId: 'user-1' })
@@ -139,8 +140,27 @@ describe('#getUserRoles', () => {
     expect(result).toEqual({
       ok: false,
       code: 'unavailable',
-      message: expect.any(String)
+      message: expect.any(String),
+      reason: 'http-500'
     })
+  })
+
+  test('a network failure is reported as unavailable with a network-error reason', async () => {
+    fetchMock.mockRejectOnce(new Error('connection refused'))
+
+    const result = await client().getUserRoles({ entraObjectId: 'user-1' })
+
+    expect(result).toMatchObject({ ok: false, reason: 'network-error' })
+  })
+
+  test('an aborted request is reported as unavailable with a timeout reason', async () => {
+    fetchMock.mockRejectOnce(
+      Object.assign(new Error('aborted'), { name: 'AbortError' })
+    )
+
+    const result = await client().getUserRoles({ entraObjectId: 'user-1' })
+
+    expect(result).toMatchObject({ ok: false, reason: 'timeout' })
   })
 
   test('a retryable status is retried up to retryCount times before failing', async () => {
@@ -155,6 +175,25 @@ describe('#getUserRoles', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(result.ok).toBe(false)
+  })
+
+  test('succeeds when a retried attempt recovers from a retryable status', async () => {
+    fetchMock.mockResponseOnce('', { status: 503 }).mockResponseOnce(
+      JSON.stringify({
+        schemaVersion: '1.0',
+        definitionsVersion: '1',
+        userId: 'user-1',
+        roles: ['PH1--Skipper']
+      })
+    )
+
+    const result = await client({
+      retryCount: 2,
+      retryDelayMs: 0
+    }).getUserRoles({ entraObjectId: 'user-1' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result).toEqual({ ok: true, roles: ['PH1--Skipper'] })
   })
 
   test('a non-retryable status (e.g. 404) is not retried', async () => {

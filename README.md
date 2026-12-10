@@ -367,14 +367,24 @@ return `Cache-Control: public, max-age=3600, stale-while-revalidate=86400`.
 
 ### Structured logging
 
-Deployed logs are structured JSON (ECS format via `@elastic/ecs-pino-format`; `pino-pretty`
-locally). Every instrumented operation logs a stable, machine-readable `event` name in the form
+Logs are always structured JSON in ECS format via `@elastic/ecs-pino-format` (there is no
+pretty-printed variant, so the production image needs no extra log transport). Every instrumented operation logs a stable, machine-readable `event` name in the form
 `reference_data.<area>_<action>` (see [src/common/domain/log-events.js](./src/common/domain/log-events.js)),
 plus safe fields such as `correlationId` (HTTP requests) or `operationId` (background hydration/
 refresh runs), `dataset`, `durationMs`, `result`, and `errorCode`. Log levels: `info` for
 completed milestones, `warn` for recoverable failures (one dataset failed while previous data is
 retained, validation failure, replacement conflict), `error` for mandatory-hydration or
 unexpected failures, `debug` for per-query completions.
+
+Authentication and authorisation log the outcome of every stage so a failed request can be
+diagnosed from the logs. Entra token authentication logs `token-extraction`, `metadata-resolution`,
+`token-verification` and `identifier-claim`; role authorisation logs `role-definitions`,
+`user-roles` and `capability-check`. Each stage emits
+`reference_data.authentication_stage_succeeded|failed` or
+`reference_data.authorization_stage_succeeded|failed` (`info` on success, `warn` on failure) with
+`stage`, `outcome`, `correlationId` and, on failure, a safe `reason` (plus `detail` where available,
+e.g. `http-503`, `timeout`, `network-error`). Tokens, identity claims and response bodies are
+never logged.
 
 HTTP request/response logging is already provided by `hapi-pino` (one completion log per
 request) — instrumentation never adds a second, duplicate completion log.

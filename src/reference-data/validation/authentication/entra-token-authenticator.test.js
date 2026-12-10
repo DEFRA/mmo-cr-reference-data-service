@@ -1,5 +1,5 @@
 /* global fetchMock */
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { SignJWT, exportJWK, generateKeyPair } from 'jose'
 
 import {
@@ -33,7 +33,11 @@ function mockDiscovery(jwks) {
   fetchMock.mockResponseOnce(JSON.stringify({ keys: jwks }))
 }
 
-function buildAuthenticator({ allowedAlgorithms = ['RS256'], onFailure } = {}) {
+function buildAuthenticator({
+  allowedAlgorithms = ['RS256'],
+  onFailure,
+  onSuccess
+} = {}) {
   const metadataResolver = createEntraMetadataResolver({
     metadataUrl: METADATA_URL,
     requestTimeoutMs: 200,
@@ -46,7 +50,8 @@ function buildAuthenticator({ allowedAlgorithms = ['RS256'], onFailure } = {}) {
     allowedAlgorithms,
     identifierClaim: IDENTIFIER_CLAIM,
     metadataResolver,
-    onFailure
+    onFailure,
+    onSuccess
   })
 }
 
@@ -371,7 +376,64 @@ describe('#createEntraTokenAuthenticator token validation', () => {
       authorizationHeader: `Bearer ${token}`
     })
     expect(outcome.authenticated).toBe(false)
-    expect(onFailureCalls[0].reason).toBe('metadata-unavailable')
+    expect(onFailureCalls[0]).toEqual({
+      stage: 'metadata-resolution',
+      reason: 'metadata-unavailable',
+      detail: 'http-503',
+      correlationId: undefined
+    })
+  })
+
+  test('reports the failing stage for a token verification failure', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      issuer: 'https://attacker.example'
+    })
+
+    const onFailure = vi.fn()
+    const onSuccess = vi.fn()
+    await buildAuthenticator({ onFailure, onSuccess }).authenticate({
+      authorizationHeader: `Bearer ${token}`,
+      correlationId: 'corr-1'
+    })
+
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({
+      stage: 'token-verification',
+      reason: 'issuer',
+      correlationId: 'corr-1'
+    })
+    expect(onSuccess.mock.calls.map(([event]) => event.stage)).toEqual([
+      'token-extraction',
+      'metadata-resolution'
+    ])
+  })
+
+  test('reports every stage as successful, in order, for a valid token', async () => {
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const token = await signToken({ privateKey, kid: jwk.kid })
+
+    const onFailure = vi.fn()
+    const onSuccess = vi.fn()
+    const outcome = await buildAuthenticator({
+      onFailure,
+      onSuccess
+    }).authenticate({
+      authorizationHeader: `Bearer ${token}`,
+      correlationId: 'corr-2'
+    })
+
+    expect(outcome.authenticated).toBe(true)
+    expect(onFailure).not.toHaveBeenCalled()
+    expect(onSuccess.mock.calls.map(([event]) => event)).toEqual([
+      { stage: 'token-extraction', correlationId: 'corr-2' },
+      { stage: 'metadata-resolution', correlationId: 'corr-2' },
+      { stage: 'token-verification', correlationId: 'corr-2' },
+      { stage: 'identifier-claim', correlationId: 'corr-2' }
+    ])
   })
 
   async function buildAuthenticatorAndAuthenticate({ jwk, token, onFailure }) {
@@ -408,7 +470,11 @@ describe('#createEntraTokenAuthenticator safe failure behaviour', () => {
     })
     await authenticator.authenticate({ authorizationHeader: 'Bearer ' })
     expect(calls).toEqual([
-      { reason: 'missing-token', correlationId: undefined }
+      {
+        stage: 'token-extraction',
+        reason: 'missing-token',
+        correlationId: undefined
+      }
     ])
     expect(fetchMock).not.toHaveBeenCalled()
   })

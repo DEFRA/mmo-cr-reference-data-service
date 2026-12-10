@@ -67,6 +67,50 @@ describe('#createEntraMetadataResolver metadata document handling', () => {
     await expect(resolver.getKeyResolver()).rejects.toThrow(/status 503/)
   })
 
+  test.each([
+    [
+      'a non-OK response',
+      () => fetchMock.mockResponseOnce('', { status: 503 }),
+      'http-503'
+    ],
+    [
+      'a network failure',
+      () => fetchMock.mockRejectOnce(new Error('boom')),
+      'network-error'
+    ],
+    [
+      'a timeout',
+      () =>
+        fetchMock.mockRejectOnce(
+          Object.assign(new Error('aborted'), { name: 'AbortError' })
+        ),
+      'timeout'
+    ],
+    [
+      'a non-JSON body',
+      () => fetchMock.mockResponseOnce('not json'),
+      'invalid-response'
+    ],
+    [
+      'a missing jwks_uri',
+      () => fetchMock.mockResponseOnce(JSON.stringify({})),
+      'missing-jwks-uri'
+    ]
+  ])(
+    'categorises %s with a safe failure detail',
+    async (_name, arrange, detail) => {
+      arrange()
+      const resolver = createEntraMetadataResolver({
+        metadataUrl: METADATA_URL,
+        requestTimeoutMs: 100,
+        metadataRefreshIntervalSeconds: 3600,
+        minimumRefreshIntervalSeconds: 60
+      })
+
+      await expect(resolver.getKeyResolver()).rejects.toMatchObject({ detail })
+    }
+  )
+
   test('rejects a metadata document missing jwks_uri', async () => {
     fetchMock.mockResponseOnce(
       JSON.stringify({ issuer: 'https://login.example.com' })

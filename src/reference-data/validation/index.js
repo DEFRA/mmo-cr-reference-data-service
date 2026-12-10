@@ -3,6 +3,7 @@ import './datasets/register.js'
 
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
+import { LOG_EVENTS } from '#/common/domain/log-events.js'
 import { createEntraMetadataResolver } from './authentication/entra-metadata-resolver.js'
 import { createEntraTokenAuthenticator } from './authentication/entra-token-authenticator.js'
 import { createUserProfileServiceClient } from './authorization/user-profile-service-client.js'
@@ -41,8 +42,28 @@ const tokenAuthenticator = createEntraTokenAuthenticator({
   allowedAlgorithms: config.get('entra.allowedSigningAlgorithms'),
   identifierClaim: config.get('entra.identifierClaim'),
   metadataResolver: entraMetadataResolver,
-  onFailure: ({ reason, correlationId }) =>
-    logger.warn({ reason, correlationId }, 'Entra token authentication failed')
+  onSuccess: ({ stage, correlationId }) =>
+    logger.info(
+      {
+        event: LOG_EVENTS.AUTHENTICATION_STAGE_SUCCEEDED,
+        stage,
+        outcome: 'success',
+        correlationId
+      },
+      `Entra token authentication stage succeeded: ${stage}`
+    ),
+  onFailure: ({ stage, reason, detail, correlationId }) =>
+    logger.warn(
+      {
+        event: LOG_EVENTS.AUTHENTICATION_STAGE_FAILED,
+        stage,
+        outcome: 'failure',
+        reason,
+        detail,
+        correlationId
+      },
+      `Entra token authentication stage failed: ${stage} (${reason})`
+    )
 })
 
 // Production composition root for User Profile Service-backed role authorization
@@ -75,10 +96,30 @@ const roleAuthorizationService = createRoleAuthorizationService({
   client: userProfileServiceClient,
   roleDefinitionsCache,
   userRoleCache,
-  onFailure: ({ stage, code, correlationId }) =>
+  onSuccess: ({ stage, source, requiredCapability, correlationId }) =>
+    logger.info(
+      {
+        event: LOG_EVENTS.AUTHORIZATION_STAGE_SUCCEEDED,
+        stage,
+        outcome: 'success',
+        source,
+        requiredCapability,
+        correlationId
+      },
+      `Role authorization stage succeeded: ${stage}`
+    ),
+  onFailure: ({ stage, code, reason, requiredCapability, correlationId }) =>
     logger.warn(
-      { stage, code, correlationId },
-      'User Profile Service role authorization failed'
+      {
+        event: LOG_EVENTS.AUTHORIZATION_STAGE_FAILED,
+        stage,
+        outcome: 'failure',
+        code,
+        reason,
+        requiredCapability,
+        correlationId
+      },
+      `Role authorization stage failed: ${stage} (${reason ?? code})`
     )
 })
 
