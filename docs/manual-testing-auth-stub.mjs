@@ -20,22 +20,26 @@ const ENTRA_IDENTIFIER_CLAIM = 'oid'
 const AUTHORIZATION_SERVICE_ID = 'reference-data-service'
 const READ_CAPABILITY = 'reference-data.read'
 const UPLOAD_CAPABILITY = 'reference-data.upload'
+const EXPORT_CAPABILITY = 'reference-data.export'
 // User Profile Service role entries are `{vesselId}--{roleName}`; the service
 // ignores the vessel part and resolves `roleName` in the role definitions.
 const READ_ROLE_ENTRY = 'PH1234--Observer'
 const UPLOAD_ROLE_ENTRY = 'PH1234--DataAdmin'
+const EXPORT_ROLE_ENTRY = 'PH1234--Exporter'
 const HTTP_STATUS_OK = 200
 const HTTP_STATUS_NOT_FOUND = 404
 
 const ROLES_BY_OID = {
   'local-reader': [READ_ROLE_ENTRY],
   'local-writer': [READ_ROLE_ENTRY, UPLOAD_ROLE_ENTRY],
+  'local-exporter': [READ_ROLE_ENTRY, EXPORT_ROLE_ENTRY],
   'local-none': []
 }
 
 const ROLE_DEFINITIONS = [
   { roleId: 'Observer', capabilityIds: [READ_CAPABILITY] },
-  { roleId: 'DataAdmin', capabilityIds: [READ_CAPABILITY, UPLOAD_CAPABILITY] }
+  { roleId: 'DataAdmin', capabilityIds: [READ_CAPABILITY, UPLOAD_CAPABILITY] },
+  { roleId: 'Exporter', capabilityIds: [READ_CAPABILITY, EXPORT_CAPABILITY] }
 ]
 
 const { publicKey, privateKey } = await generateKeyPair('RS256', {
@@ -108,6 +112,7 @@ createServer((request, response) => {
 
 const readToken = await signActorToken('local-reader')
 const writeToken = await signActorToken('local-writer')
+const exportToken = await signActorToken('local-exporter')
 const noPermissionToken = await signActorToken('local-none')
 
 console.log(`
@@ -126,6 +131,7 @@ export AUTHORIZATION_ROLE_DEFINITIONS_URL=http://localhost:${USER_PROFILE_SERVIC
 
 export READ_TOKEN=${readToken}
 export WRITE_TOKEN=${writeToken}
+export EXPORT_TOKEN=${exportToken}
 export NO_PERMISSION_TOKEN=${noPermissionToken}
 export BASE_URL=http://localhost:3001
 

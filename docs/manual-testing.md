@@ -97,7 +97,7 @@ export AUTHORIZATION_ROLE_DEFINITIONS_URL=http://localhost:4599/role-definitions
 npm run dev
 ```
 
-The script also prints `READ_TOKEN`/`WRITE_TOKEN`/`NO_PERMISSION_TOKEN` exports (real signed
+The script also prints `READ_TOKEN`/`WRITE_TOKEN`/`EXPORT_TOKEN`/`NO_PERMISSION_TOKEN` exports (real signed
 JWTs, not opaque strings) and a `BASE_URL` export — paste those into the same terminal used for
 the `curl` commands below:
 
@@ -105,6 +105,7 @@ the `curl` commands below:
 # (copied from the script's output — yours will differ on every run)
 export READ_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export WRITE_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export EXPORT_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export NO_PERMISSION_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export BASE_URL=http://localhost:3001
 ```
@@ -206,6 +207,17 @@ curl -s "$BASE_URL/api/v1/reference-data/vessels?status=inactive&adminPort=plym&
 # Resolve ids; unknown valid GUIDs are listed in "unresolvedIds"
 curl -s "$BASE_URL/api/v1/reference-data/vessels?ids=$VESSEL_ID,99999999-9999-4999-8999-999999999999" \
   -H "Authorization: Bearer $READ_TOKEN" | jq '{total, unresolvedIds}'
+
+# CSV export (needs reference-data.export; the same filters/sort as the JSON query;
+# offset/limit are ignored and every match is exported)
+curl -s -D - "$BASE_URL/api/v1/reference-data/vessels?format=csv&status=inactive&sort=name" \
+  -H "Authorization: Bearer $EXPORT_TOKEN"
+
+# 403 — a read-only token cannot export; 400 — only format=csv is supported
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=csv" \
+  -H "Authorization: Bearer $READ_TOKEN"
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=xml" \
+  -H "Authorization: Bearer $EXPORT_TOKEN"
 ```
 
 ## 6. Gears

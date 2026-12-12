@@ -2,6 +2,11 @@
 // projection). Pure, response-time only: derived fields are never persisted and the
 // canonical vessel is never mutated.
 
+// Only the literal "active" status is active (the common includeInactive rule).
+export function isVesselActive(vessel) {
+  return vessel.status === 'active'
+}
+
 export function resolvePln(vessel) {
   return (
     vessel.identifiers?.externalMark ??

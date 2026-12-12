@@ -62,6 +62,7 @@ Service integration (see [README § Security](../README.md#security)). Authentic
 | `GET /api/v1/reference-data/manifest`                                                | `reference-data.read`   |
 | `GET .../vessels`, `.../gears`, `.../ports`, `.../species` (collection + item)       | `reference-data.read`   |
 | `GET .../map/land`, `.../map/statistical-areas` (collection + item), `.../map/ports` | `reference-data.read`   |
+| `GET .../vessels?format=csv` (CSV export)                                            | `reference-data.export` |
 | `PUT .../{dataset}` (validation-only or full replacement)                            | `reference-data.upload` |
 
 A missing/invalid/expired token returns `401 unauthorized`; a valid token lacking the required
@@ -266,6 +267,42 @@ GET /api/v1/reference-data/vessels?ids=<guid>,<guid>
 
 Unknown query parameters return `400 invalid_request`. Unknown `{id}` returns
 `404 reference_item_not_found`.
+
+### Vessel CSV export
+
+```http
+GET /api/v1/reference-data/vessels?format=csv
+```
+
+Requires `reference-data.export`; `reference-data.read` alone (or `reference-data.upload`) returns
+`403 forbidden` with no data. `format` accepts exactly `csv` (a repeated value or any other value
+returns `400 invalid_request` naming `format`). The export reuses every vessel filter and sort
+above, so it contains the same vessels the admin table shows for the same query, but it ignores
+`offset` and `limit` and always contains **every** match (an empty result is the header row only).
+A request without `format` is the ordinary JSON query.
+
+| Column           | Source                                                   |
+| ---------------- | -------------------------------------------------------- |
+| `Vessel`         | `name`                                                   |
+| `PLN`            | resolved PLN                                             |
+| `RSS`            | `identifiers.registrationNumber`                         |
+| `Administration` | `administration`                                         |
+| `Admin port`     | resolved admin port name (empty when unresolved)         |
+| `Port code`      | admin port code                                          |
+| `CFR number`     | `identifiers.cfr`                                        |
+| `Status`         | `Active` for `status === "active"`, otherwise `Inactive` |
+
+The response is `200 text/csv; charset=utf-8` with `Content-Disposition: attachment;
+filename="vessels-<YYYY-MM-DD>.csv"` (UTC date) and `Cache-Control: no-store`. It carries no
+`ETag` and `If-None-Match` is not honoured. Lines end in CRLF, cells containing a comma, quote or
+line break are quoted per RFC 4180, and any cell starting with `=`, `+`, `-`, `@`, tab or carriage
+return is prefixed with `'` so spreadsheet software never evaluates it as a formula. Rows are
+streamed, so the download starts immediately and memory does not grow with the collection size.
+
+A completed export is audited (`reference-data.vessels-export`) with the actor id, the row count and
+the names of the filters used (plus the `administration`, `status` and `sort` values); filter text,
+identifiers and file content are never audited or logged. Denied, invalid, failed or aborted
+requests are not audited as exports.
 
 ### Vessel response representation
 

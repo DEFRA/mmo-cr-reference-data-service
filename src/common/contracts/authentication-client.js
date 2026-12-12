@@ -3,7 +3,8 @@
 
 export const PERMISSIONS = Object.freeze({
   REFERENCE_DATA_READ: 'reference-data.read',
-  REFERENCE_DATA_UPLOAD: 'reference-data.upload'
+  REFERENCE_DATA_UPLOAD: 'reference-data.upload',
+  REFERENCE_DATA_EXPORT: 'reference-data.export'
 })
 
 // Derived only from the trusted tenant that validated the token, never from a token

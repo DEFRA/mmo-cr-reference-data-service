@@ -25,7 +25,13 @@ describe('#referenceDataComponents', () => {
   // query is implemented (Step 14/15); its behaviour is covered by query/*.test.js.
   test('query component implements the Query Module contract', () => {
     expect(Object.keys(query).sort()).toEqual(
-      ['getManifest', 'queryCollection', 'getItemById', 'getMapPorts'].sort()
+      [
+        'getManifest',
+        'queryCollection',
+        'queryAllMatches',
+        'getItemById',
+        'getMapPorts'
+      ].sort()
     )
   })
 

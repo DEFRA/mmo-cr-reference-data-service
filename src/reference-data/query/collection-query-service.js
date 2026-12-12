@@ -190,6 +190,60 @@ function queryCollection(
   }
 }
 
+// Export read path: every match (offset/limit are ignored), projected lazily so a
+// caller can stream rows without materialising a second, projected copy.
+function queryAllMatches(
+  store,
+  logger,
+  config,
+  rawQuery,
+  projectionContext = {}
+) {
+  const startedAt = Date.now()
+  const { collection } = loadSnapshot(store, config.dataset)
+  const filterQuery = { ...rawQuery }
+  delete filterQuery.offset
+  delete filterQuery.limit
+  const parsedRequest = {
+    ...parseCollectionQuery(config, filterQuery),
+    isFullCollectionRequest: true
+  }
+  const related = loadRelatedCollections(store, config)
+  const rawRecords = getRawRecords(collection, config)
+  const records = getPreparedRecords(rawRecords, collection, config, related)
+  const rawByGuid = buildRawRecordLookup(rawRecords, config)
+  const result = runCollectionQuery({ config, records, parsedRequest })
+  const context = buildProjectionContext(
+    collection,
+    config,
+    parsedRequest,
+    projectionContext,
+    related
+  )
+
+  logQueryCompleted(logger, {
+    dataset: config.dataset,
+    view: 'export',
+    filtered: true,
+    resultCount: result.items.length,
+    totalCount: result.totalCount,
+    durationMs: Date.now() - startedAt
+  })
+
+  function* projectLazily() {
+    for (const record of result.items) {
+      yield projectRecord(
+        rawByGuid.get(config.getGuid(record)),
+        config,
+        parsedRequest.view,
+        context
+      )
+    }
+  }
+
+  return { totalCount: result.totalCount, records: projectLazily() }
+}
+
 function getItemById(
   store,
   logger,
@@ -245,6 +299,8 @@ export function createCollectionQueryService({ store, logger = NOOP_LOGGER }) {
   return {
     queryCollection: (config, rawQuery, projectionContext) =>
       queryCollection(store, logger, config, rawQuery, projectionContext),
+    queryAllMatches: (config, rawQuery, projectionContext) =>
+      queryAllMatches(store, logger, config, rawQuery, projectionContext),
     getItemById: (config, id, rawQuery, projectionContext) =>
       getItemById(store, logger, config, id, rawQuery, projectionContext)
   }

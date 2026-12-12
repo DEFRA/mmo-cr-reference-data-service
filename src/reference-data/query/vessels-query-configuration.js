@@ -4,6 +4,7 @@ import { createQueryConfiguration } from './query-configuration.js'
 import { DATASETS } from '#/common/domain/datasets.js'
 import {
   buildVesselProjectionContext,
+  isVesselActive,
   projectVessel
 } from './vessels-projector.js'
 import {
@@ -57,7 +58,7 @@ export const vesselsQueryConfiguration = createQueryConfiguration({
   defaultSort: [{ field: 'name', direction: 'asc' }],
   // "status" is a free-form string (Step 04); only the literal "active" is treated
   // as the active state for the common includeInactive filter.
-  activeField: (vessel) => vessel.status === 'active',
+  activeField: isVesselActive,
   // One representation for every `view` value (RD-2); no mobile projector.
   ignoreView: true,
   relatedDatasets: [DATASETS.PORTS],

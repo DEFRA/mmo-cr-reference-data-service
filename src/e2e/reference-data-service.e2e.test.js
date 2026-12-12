@@ -45,13 +45,15 @@ const WRITER_OID = 'e2e-writer'
 const NO_ROLE_OID = 'e2e-none'
 const STAFF_READER_OID = 'e2e-staff-reader'
 const STAFF_NO_ROLE_OID = 'e2e-staff-none'
+const STAFF_EXPORTER_OID = 'e2e-staff-exporter'
 
 const ROLES_BY_OID = {
   [READER_OID]: ['PH1234--Observer'],
   [WRITER_OID]: ['PH1234--Observer', 'PH1234--DataAdmin'],
   [NO_ROLE_OID]: [],
   [STAFF_READER_OID]: ['admin--Observer'],
-  [STAFF_NO_ROLE_OID]: []
+  [STAFF_NO_ROLE_OID]: [],
+  [STAFF_EXPORTER_OID]: ['admin--Exporter']
 }
 
 const ROLE_DEFINITIONS = [
@@ -59,6 +61,10 @@ const ROLE_DEFINITIONS = [
   {
     roleId: 'DataAdmin',
     capabilityIds: ['reference-data.read', 'reference-data.upload']
+  },
+  {
+    roleId: 'Exporter',
+    capabilityIds: ['reference-data.read', 'reference-data.export']
   }
 ]
 
@@ -71,6 +77,7 @@ let WRITE_TOKEN
 let NO_PERMISSION_TOKEN
 let STAFF_READ_TOKEN
 let STAFF_NO_PERMISSION_TOKEN
+let STAFF_EXPORT_TOKEN
 let STAFF_TOKEN_WITH_USER_AUDIENCE
 // A plain opaque string, never a signed JWT — proves the real authenticator
 // rejects any non-Entra credential outright, with no legacy mock fallback.
@@ -298,6 +305,12 @@ describe.skipIf(!floccyAvailable)(
         privateKey,
         jwk.kid,
         STAFF_NO_ROLE_OID,
+        staffClaims
+      )
+      STAFF_EXPORT_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_EXPORTER_OID,
         staffClaims
       )
       STAFF_TOKEN_WITH_USER_AUDIENCE = await signActorToken(
@@ -862,6 +875,45 @@ describe.skipIf(!floccyAvailable)(
       const serialisedLogs = JSON.stringify(capturedLogs)
       expect(serialisedLogs).not.toContain(STAFF_READ_TOKEN)
       expect(serialisedLogs).not.toContain(STAFF_NO_PERMISSION_TOKEN)
+    })
+
+    test('vessel CSV export requires the export capability and streams the filtered vessels', async () => {
+      const vesselsUrl = '/api/v1/reference-data/vessels'
+
+      const readOnly = await server.inject({
+        method: 'GET',
+        url: `${vesselsUrl}?format=csv`,
+        headers: { authorization: `Bearer ${STAFF_READ_TOKEN}` }
+      })
+      expect(readOnly.statusCode).toBe(403)
+      expect(readOnly.headers['content-type']).not.toMatch(/csv/)
+
+      const exported = await server.inject({
+        method: 'GET',
+        url: `${vesselsUrl}?format=csv&status=inactive&sort=name&offset=1&limit=1`,
+        headers: { authorization: `Bearer ${STAFF_EXPORT_TOKEN}` }
+      })
+      expect(exported.statusCode).toBe(200)
+      expect(exported.headers['content-type']).toBe('text/csv; charset=utf-8')
+      expect(exported.headers['content-disposition']).toMatch(
+        /^attachment; filename="vessels-\d{4}-\d{2}-\d{2}\.csv"$/
+      )
+      expect(exported.headers['cache-control']).toBe('no-store')
+      expect(exported.headers.etag).toBeUndefined()
+      const [header, ...rows] = exported.payload.trimEnd().split('\r\n')
+      expect(header).toBe(
+        'Vessel,PLN,RSS,Administration,Admin port,Port code,CFR number,Status'
+      )
+      expect(rows.every((row) => row.endsWith(',Inactive'))).toBe(true)
+
+      const unsupported = await server.inject({
+        method: 'GET',
+        url: `${vesselsUrl}?format=xml`,
+        headers: { authorization: `Bearer ${STAFF_EXPORT_TOKEN}` }
+      })
+      expect(unsupported.statusCode).toBe(400)
+
+      expect(JSON.stringify(capturedLogs)).not.toContain(STAFF_EXPORT_TOKEN)
     })
 
     test('security and logging smoke checks', async () => {

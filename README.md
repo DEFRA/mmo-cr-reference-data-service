@@ -194,7 +194,7 @@ secrets in captured logs).
 External ID access token (RS256-signed, verified against a live JWKS) and then call
 the real User Profile Service role-authorization client. This suite starts a tiny
 local stub Entra JWKS/metadata server and a tiny local stub User Profile Service,
-signs real test JWTs for read, upload (`reference-data.upload`), and no-role identities, and
+signs real test JWTs for read, upload (`reference-data.upload`), export (`reference-data.export`) and no-role identities, and
 points the app at the stubs via `ENTRA_USER_OIDC_METADATA_URL`/`ENTRA_USER_ISSUER`/
 `ENTRA_USER_AUDIENCE` (and the `ENTRA_STAFF_*` equivalents for the workforce tenant) and `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`/
 `AUTHORIZATION_ROLE_DEFINITIONS_URL` — never a global auth bypass, and actor
@@ -468,7 +468,7 @@ All write operations and the manifest/collection read APIs require a `Bearer` to
 Entra External ID access token, validated against the tenant's OpenID Connect discovery metadata
 and published signing keys (issuer, audience, signature, expiry/not-before, and an allowlisted
 signing algorithm — never `alg: none`). The resulting actor must then hold the required capability
-(`reference-data.read` for all `GET` requests, `reference-data.upload` for data-file uploads).
+(`reference-data.read` for all `GET` requests, `reference-data.upload` for data-file uploads, `reference-data.export` for the vessel CSV export).
 The User Profile Service returns role entries in the form `{vesselId}--{roleName}` (e.g.
 `PH1234--Skipper`); the service ignores the vessel part, looks up the exact `roleName` in the role
 definitions, and grants access only if that role's `capabilityIds` include the required capability.
