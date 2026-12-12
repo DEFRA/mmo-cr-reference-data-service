@@ -99,6 +99,7 @@ function assertOptionalFunctions({
   sortFields,
   activeField,
   mobileProjector,
+  recordProjector,
   prepareRecords,
   buildContext
 }) {
@@ -110,6 +111,9 @@ function assertOptionalFunctions({
   }
   if (mobileProjector !== null) {
     assertFunction(mobileProjector, 'mobileProjector')
+  }
+  if (recordProjector !== null) {
+    assertFunction(recordProjector, 'recordProjector')
   }
   if (prepareRecords !== null) {
     assertFunction(prepareRecords, 'prepareRecords')
@@ -141,11 +145,23 @@ function assertOptionalFunctions({
  * @param {Array<{field:string, direction:'asc'|'desc'}>} [input.defaultSort]
  * @param {(record:object)=>boolean|undefined} [input.activeField]
  * @param {(record:object, context:object)=>object} [input.mobileProjector]
+ * @param {(record:object, context:object)=>object} [input.recordProjector] single
+ *   projection applied to every record regardless of `view` (e.g. vessels, RD-2); takes
+ *   precedence over `mobileProjector`.
+ * @param {string[]} [input.inactiveOverrideFilters] custom-filter params that, when supplied,
+ *   replace the default exclusion of inactive records (e.g. vessels `status`).
+ * @param {boolean} [input.reportUnresolvedIds] when true, a request supplying `ids` also
+ *   reports the valid-format ids that are not in the dataset (`unresolvedIds`).
+ * @param {boolean} [input.ignoreView] when true, any `view` value is accepted and has no
+ *   effect on content (no `400` for an unsupported view).
+ * @param {string[]} [input.relatedDatasets] other datasets whose active snapshots are
+ *   read from the store per request and passed as `related` (keyed by dataset) to
+ *   `prepareRecords` and `buildContext`.
  * @param {{defaultLimit?:number, maxLimit?:number, allowPagination?:boolean}} [input.pagination]
- * @param {(records:object[], collection:object)=>object[]} [input.prepareRecords] optional
+ * @param {(records:object[], collection:object, related:object)=>object[]} [input.prepareRecords] optional
  *   per-request record enrichment (e.g. denormalising a lookup field); must return new
  *   objects rather than mutating its input.
- * @param {(collection:object)=>object} [input.buildContext] optional collection-derived
+ * @param {(collection:object, related:object)=>object} [input.buildContext] optional collection-derived
  *   projection context (e.g. lookup indexes), merged before per-request context.
  */
 export function createQueryConfiguration({
@@ -162,6 +178,11 @@ export function createQueryConfiguration({
   defaultSort = [],
   activeField = null,
   mobileProjector = null,
+  recordProjector = null,
+  ignoreView = false,
+  inactiveOverrideFilters = [],
+  reportUnresolvedIds = false,
+  relatedDatasets = [],
   pagination = {},
   prepareRecords = null,
   buildContext = null
@@ -182,6 +203,7 @@ export function createQueryConfiguration({
     sortFields,
     activeField,
     mobileProjector,
+    recordProjector,
     prepareRecords,
     buildContext
   })
@@ -202,6 +224,11 @@ export function createQueryConfiguration({
     defaultSort: Object.freeze(defaultSort),
     activeField,
     mobileProjector,
+    recordProjector,
+    ignoreView,
+    inactiveOverrideFilters: Object.freeze([...inactiveOverrideFilters]),
+    reportUnresolvedIds,
+    relatedDatasets: Object.freeze([...relatedDatasets]),
     pagination: Object.freeze({
       defaultLimit: pagination.defaultLimit ?? DEFAULT_PAGINATION_LIMIT,
       maxLimit: pagination.maxLimit ?? MAX_PAGINATION_LIMIT,

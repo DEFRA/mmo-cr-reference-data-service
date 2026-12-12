@@ -58,7 +58,7 @@ change:
 | --------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `AWS_ACCESS_KEY_ID`                                                                                       | `required`                      | `test`                            | Floci accepts any static credential; `test` matches [compose/aws.env](../compose/aws.env)                                                                                            |
 | `AWS_SECRET_ACCESS_KEY`                                                                                   | `required`                      | `test`                            | Same as above                                                                                                                                                                        |
-| `ENTRA_ISSUER`, `ENTRA_AUDIENCE`, `ENTRA_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`                        | _(empty)_                       | values printed by the stub script | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                         |
+| `ENTRA_USER_ISSUER`, `ENTRA_USER_AUDIENCE`, `ENTRA_USER_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`         | _(empty)_                       | values printed by the stub script | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                         |
 | `AUTHORIZATION_SERVICE_ID`, `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`, `AUTHORIZATION_ROLE_DEFINITIONS_URL` | _(empty)_                       | values printed by the stub script | Must point at the local User Profile Service stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authorization check fails closed (503) |
 | `AWS_ENDPOINT_URL`                                                                                        | `http://localhost:4566`         | _(no change)_                     | Matches Floci's exposed port in [compose.yml](../compose.yml)                                                                                                                        |
 | `S3_FORCE_PATH_STYLE`                                                                                     | `true`                          | _(no change)_                     | Required by Floci                                                                                                                                                                    |
@@ -87,9 +87,9 @@ node docs/manual-testing-auth-stub.mjs
 
 ```bash
 # 2b. In the terminal where the app runs: paste the printed exports, then (re)start
-export ENTRA_ISSUER=https://login.example.com/manual-testing-tenant/v2.0
-export ENTRA_AUDIENCE=api://manual-testing-reference-data-service
-export ENTRA_OIDC_METADATA_URL=http://localhost:4598/.well-known/openid-configuration
+export ENTRA_USER_ISSUER=https://login.example.com/manual-testing-tenant/v2.0
+export ENTRA_USER_AUDIENCE=api://manual-testing-reference-data-service
+export ENTRA_USER_OIDC_METADATA_URL=http://localhost:4598/.well-known/openid-configuration
 export ENTRA_USER_ID_CLAIM=oid
 export AUTHORIZATION_SERVICE_ID=reference-data-service
 export AUTHORIZATION_USER_ROLES_URL_TEMPLATE=http://localhost:4599/user-roles/{entraObjectId}
@@ -97,7 +97,7 @@ export AUTHORIZATION_ROLE_DEFINITIONS_URL=http://localhost:4599/role-definitions
 npm run dev
 ```
 
-The script also prints `READ_TOKEN`/`WRITE_TOKEN`/`NO_PERMISSION_TOKEN` exports (real signed
+The script also prints `READ_TOKEN`/`WRITE_TOKEN`/`EXPORT_TOKEN`/`NO_PERMISSION_TOKEN` exports (real signed
 JWTs, not opaque strings) and a `BASE_URL` export — paste those into the same terminal used for
 the `curl` commands below:
 
@@ -105,6 +105,7 @@ the `curl` commands below:
 # (copied from the script's output — yours will differ on every run)
 export READ_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export WRITE_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export EXPORT_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export NO_PERMISSION_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export BASE_URL=http://localhost:3001
 ```
@@ -171,7 +172,7 @@ VESSEL_ID=00000000-0000-4000-8000-000000000011
 curl -s "$BASE_URL/api/v1/reference-data/vessels" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# Item, canonical vs mobile
+# Item (view is ignored on vessels: both calls return the same enriched record)
 curl -s "$BASE_URL/api/v1/reference-data/vessels/$VESSEL_ID" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/vessels/$VESSEL_ID?view=mobile" \
@@ -196,6 +197,27 @@ curl -s "$BASE_URL/api/v1/reference-data/vessels?sort=-lengthOverallMetres" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/vessels?offset=0&limit=1" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
+
+# Admin UI filters and sorts (repeatable administration/status; AND across parameters)
+curl -s "$BASE_URL/api/v1/reference-data/vessels?administration=Wales&administration=Scotland&status=active&sort=-pln&limit=10" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq
+curl -s "$BASE_URL/api/v1/reference-data/vessels?status=inactive&adminPort=plym&limit=10" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq
+
+# Resolve ids; unknown valid GUIDs are listed in "unresolvedIds"
+curl -s "$BASE_URL/api/v1/reference-data/vessels?ids=$VESSEL_ID,99999999-9999-4999-8999-999999999999" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq '{total, unresolvedIds}'
+
+# CSV export (needs reference-data.export; the same filters/sort as the JSON query;
+# offset/limit are ignored and every match is exported)
+curl -s -D - "$BASE_URL/api/v1/reference-data/vessels?format=csv&status=inactive&sort=name" \
+  -H "Authorization: Bearer $EXPORT_TOKEN"
+
+# 403 — a read-only token cannot export; 400 — only format=csv is supported
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=csv" \
+  -H "Authorization: Bearer $READ_TOKEN"
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=xml" \
+  -H "Authorization: Bearer $EXPORT_TOKEN"
 ```
 
 ## 6. Gears
@@ -211,7 +233,7 @@ GEAR_ID=00000000-0000-4000-8000-000000000025
 curl -s "$BASE_URL/api/v1/reference-data/gears" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# Item, canonical vs mobile
+# Item (view is ignored on vessels: both calls return the same enriched record)
 curl -s "$BASE_URL/api/v1/reference-data/gears/$GEAR_ID" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/gears/$GEAR_ID?view=mobile" \
@@ -422,12 +444,16 @@ curl -s "$BASE_URL/api/v1/reference-data/vessels/00000000-0000-4000-8000-0000000
 # 404 — unknown route
 curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/not-a-route"
 
+# 400 — invalid administration
+curl -s "$BASE_URL/api/v1/reference-data/vessels?administration=Jersey" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq
+
 # 400 — unknown query parameter
 curl -s "$BASE_URL/api/v1/reference-data/vessels?notAParam=1" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# 400 — unsupported view
-curl -s "$BASE_URL/api/v1/reference-data/vessels?view=bogus" \
+# 400 — unsupported view (gears; vessels ignore `view`)
+curl -s "$BASE_URL/api/v1/reference-data/gears?view=bogus" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
 # 400 — unsupported dataset path value on the write route (error.code is

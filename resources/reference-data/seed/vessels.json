@@ -18,6 +18,8 @@
         "externalMark": "PH1234",
         "registrationNumber": "PH1234"
       },
+      "administration": "England",
+      "adminPort": { "code": "GBPLY" },
       "typeCode": "FISHING",
       "registrationCountryCode": "GBR",
       "lengthOverallMetres": 8.74,
@@ -37,6 +39,8 @@
         "externalMark": "BM45",
         "registrationNumber": "BM45"
       },
+      "administration": "Scotland",
+      "adminPort": null,
       "typeCode": "FISHING",
       "registrationCountryCode": "GBR",
       "lengthOverallMetres": 11.2,
@@ -56,6 +60,8 @@
         "externalMark": "LT99",
         "registrationNumber": "LT99"
       },
+      "administration": "Wales",
+      "adminPort": { "code": "GBNQY" },
       "typeCode": "FISHING",
       "registrationCountryCode": "GBR",
       "lengthOverallMetres": 14.5,

@@ -15,6 +15,7 @@ export const VALIDATION_ISSUE_CODE = Object.freeze({
   INVALID_ITEM_COUNT: 'invalid_item_count',
   DUPLICATE_BUSINESS_CODE: 'duplicate_business_code',
   UNRESOLVED_REFERENCE: 'unresolved_reference',
+  UNKNOWN_PORT_CODE: 'unknown_port_code',
   INVALID_ENUM_VALUE: 'invalid_enum_value',
   UNEXPECTED_PROPERTY: 'unexpected_property',
   INVALID_GEOJSON_STRUCTURE: 'invalid_geojson_structure',

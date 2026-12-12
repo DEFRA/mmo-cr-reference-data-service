@@ -6,8 +6,19 @@ function getFieldValue(record, accessor) {
   return typeof accessor === 'function' ? accessor(record) : undefined
 }
 
-function applyActiveFilter(records, config, includeInactive) {
-  if (!config.activeField || includeInactive) {
+// A supplied override filter (e.g. vessels `status`) replaces the default exclusion of
+// inactive records, so the filter itself decides which states are returned.
+function overridesActiveFilter(config, parsedRequest) {
+  return (
+    parsedRequest.includeInactive ||
+    config.inactiveOverrideFilters.some(
+      (param) => parsedRequest.customFilterValues[param] !== undefined
+    )
+  )
+}
+
+function applyActiveFilter(records, config, skipActiveFilter) {
+  if (!config.activeField || skipActiveFilter) {
     return records
   }
   return records.filter((record) => config.activeField(record) !== false)
@@ -140,7 +151,7 @@ export function runCollectionQuery({ config, records, parsedRequest }) {
   let filtered = applyActiveFilter(
     records,
     config,
-    parsedRequest.includeInactive
+    overridesActiveFilter(config, parsedRequest)
   )
   filtered = applyIdsFilter(filtered, config, parsedRequest.ids)
   filtered = applyExactFilters(filtered, config, parsedRequest.exactFilters)

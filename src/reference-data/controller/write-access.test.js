@@ -88,4 +88,43 @@ describe('#requireWriteAccess', () => {
       })
     ).rejects.toMatchObject({ code: 'authorization_service_unavailable' })
   })
+
+  test('authorises a staff actor through the same role check and keeps its caller kind', async () => {
+    const authenticate = vi.fn().mockResolvedValue({
+      authenticated: true,
+      actor: { actorId: 'staff-1', permissions: [], kind: 'staff' }
+    })
+    const authorizeRole = vi.fn().mockResolvedValue({ authorised: true })
+
+    const actor = await requireWriteAccess(buildRequest(), {
+      tokenAuthenticator: { authenticate },
+      roleAuthorizationService: { authorizeRole }
+    })
+
+    expect(authorizeRole).toHaveBeenCalledWith({
+      actorId: 'staff-1',
+      requiredCapability: 'reference-data.upload',
+      correlationId: 'corr-1'
+    })
+    expect(actor.kind).toBe('staff')
+  })
+
+  test('denies an authenticated staff actor who holds no role granting the capability', async () => {
+    const authenticate = vi.fn().mockResolvedValue({
+      authenticated: true,
+      actor: { actorId: 'staff-1', permissions: [], kind: 'staff' }
+    })
+    const authorizeRole = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('forbidden'), { code: 'forbidden' })
+      )
+
+    await expect(
+      requireWriteAccess(buildRequest(), {
+        tokenAuthenticator: { authenticate },
+        roleAuthorizationService: { authorizeRole }
+      })
+    ).rejects.toMatchObject({ code: 'forbidden' })
+  })
 })

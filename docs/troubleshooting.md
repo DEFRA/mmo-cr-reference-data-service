@@ -117,9 +117,13 @@ failed) or `503 authorization_service_unavailable` (the User Profile Service cou
 reached).
 
 Entra metadata/signing-key requests apply a bounded timeout (`ENTRA_REQUEST_TIMEOUT_MS`,
-default 2000ms). Confirm `ENTRA_ISSUER`, `ENTRA_AUDIENCE`, and `ENTRA_OIDC_METADATA_URL` are
-set and reachable; any metadata failure or an invalid/expired/mis-issued token is reported as
-`401 unauthorized` (never a 503), since token authentication always fails closed.
+default 2000ms). Confirm `ENTRA_USER_ISSUER`, `ENTRA_USER_AUDIENCE`, and `ENTRA_USER_OIDC_METADATA_URL` (and the
+`ENTRA_STAFF_*` equivalents when staff access is enabled) are set and reachable; any metadata failure or an invalid/expired/mis-issued token is reported as
+`401 unauthorized` (never a 503), since token authentication always fails closed. A token whose
+issuer matches no configured tenant is logged as `tenant-selection` / `unknown-issuer` (the issuer
+value itself is never logged); staff tokens fail this way while staff access is disabled. If the
+service fails to start with a staff-configuration error, set all three `ENTRA_STAFF_*` values or
+none, and use an issuer different from `ENTRA_USER_ISSUER`.
 
 User Profile Service requests apply a bounded timeout (`USER_PROFILE_SERVICE_TIMEOUT_MS`,
 default 2000ms) and a small number of bounded retries (`USER_PROFILE_SERVICE_RETRY_COUNT`,
@@ -131,6 +135,35 @@ authorization fails closed as `503 authorization_service_unavailable`.
 Locally, no real Entra tenant or User Profile Service exists — see the provisional contract
 documented in [README § Security](../README.md#security) and use a local stub (as the
 `test:e2e` suite does) when exercising authenticated routes.
+
+## Vessel CSV export fails or is denied
+
+- `403 forbidden` — the actor's User Profile Service roles do not grant `reference-data.export`
+  (`reference-data.read` or `reference-data.upload` alone is never enough). Staff tokens are
+  authorised exactly like user tokens, by role only.
+- `401 unauthorized` for a staff token — staff access is disabled (`ENTRA_STAFF_*` unset) or the
+  token's issuer/audience does not match the configured workforce tenant.
+- `400 invalid_request` naming `format` — only `format=csv` is supported, and it must not repeat.
+- `503 reference_data_unavailable` — the vessels dataset is not loaded yet (see
+  [Startup hydration failure](#startup-hydration-failure)).
+- A cell in the file starts with `'` — expected: values beginning with `=`, `+`, `-`, `@`, tab or
+  carriage return are prefixed so spreadsheets do not evaluate them as formulas.
+
+A completed export is audited as `reference-data.vessels-export` (actor id, row count and filter
+names only). A download aborted part-way is not audited as a completed export.
+
+## Vessels upload rejected (`unknown_port_code`, `reference_data_unavailable`)
+
+- `422 business_validation_failed` with issue `unknown_port_code` at `items[n].adminPort.code` —
+  the vessel references a port code that is not in the active `ports` dataset (inactive ports still
+  resolve). Fix the vessels file or publish the missing port first.
+- `503 reference_data_unavailable` on a vessels upload — the `ports` dataset is not loaded. Publish
+  or hydrate `ports` first, then retry (nothing was persisted; the active vessels collection is unchanged).
+- A vessel's `adminPort.name` is `null` in a read response — the port code is not in the active
+  `ports` dataset; the read still succeeds.
+- A local bucket that predates the vessel `administration`/`adminPort` seed returns
+  `409 collection_version_exists` on bootstrap: run `npm run floci:reset`, then
+  `npm run reference-data:bootstrap`.
 
 ## Port conflict
 

@@ -88,18 +88,42 @@ function validateActiveDateRange(items) {
   return errors
 }
 
+// Cross-dataset rule: runs only when the caller supplies the active port codes. A
+// context-free call (cache hydration/refresh) never re-validates references, since the
+// stored vessels were already validated when they were published.
+function validateAdminPortCodes(items, activePortCodes) {
+  const errors = []
+
+  items.forEach((item, itemIndex) => {
+    const code = item?.adminPort?.code
+    if (hasValue(code) && !activePortCodes.has(code)) {
+      errors.push({
+        code: VALIDATION_ISSUE_CODE.UNKNOWN_PORT_CODE,
+        message: `items[${itemIndex}].adminPort.code does not match a port in the active ports dataset.`,
+        path: `items[${itemIndex}].adminPort.code`,
+        itemIndex,
+        rejectedValue: code
+      })
+    }
+  })
+
+  return errors
+}
+
 /**
  * Vessel-specific business rules (Step 09). `lengthOverallMetres` non-negativity is
  * deliberately not re-checked here: the Step 04 schema already requires a strictly
  * positive number, so a separate runtime check would be unreachable and redundant.
  */
-export function validateVesselsCollection(collection) {
+export function validateVesselsCollection(collection, options = {}) {
   const items = Array.isArray(collection?.items) ? collection.items : []
+  const activePortCodes = options?.referenceContext?.activePortCodes
 
   const errors = [
     ...validateNaturalIdentifierPresence(items),
     ...validateIdentifierUniqueness(items),
-    ...validateActiveDateRange(items)
+    ...validateActiveDateRange(items),
+    ...(activePortCodes ? validateAdminPortCodes(items, activePortCodes) : [])
   ]
 
   return { valid: errors.length === 0, errors, warnings: [] }

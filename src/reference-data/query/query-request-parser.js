@@ -9,7 +9,7 @@ const MAX_TEXT_LENGTH = 200
 const MAX_IDS = 50
 const MAX_FILTER_VALUE_LENGTH = 200
 
-function raiseInvalid(message) {
+export function raiseInvalid(message) {
   const error = new Error(message)
   error.code = SERVICE_ERROR_CODES.INVALID_REQUEST
   error.retryable = false
@@ -20,9 +20,14 @@ function isValidId(value, idSchema) {
   return typeof value === 'string' && !idSchema.validate(value).error
 }
 
-function parseView(rawView) {
+function parseView(rawView, config) {
   if (rawView === undefined) {
     return REPRESENTATIONS.CANONICAL
+  }
+  // Datasets with a single representation accept (and echo) any string view and ignore
+  // it; a repeated `view` falls back to the default.
+  if (config.ignoreView) {
+    return typeof rawView === 'string' ? rawView : REPRESENTATIONS.CANONICAL
   }
   if (!isSupportedRepresentation(rawView)) {
     raiseInvalid(`Unsupported view: ${rawView}`)
@@ -206,7 +211,7 @@ export function parseCollectionQuery(config, rawQuery = {}) {
   const isFullCollectionRequest = nonViewKeys.length === 0
 
   return {
-    view: parseView(rawQuery.view),
+    view: parseView(rawQuery.view, config),
     freeText: parseFreeText(rawQuery.query),
     ids: parseIds(rawQuery.ids, config),
     exactFilters: parseExactFilters(rawQuery, config),

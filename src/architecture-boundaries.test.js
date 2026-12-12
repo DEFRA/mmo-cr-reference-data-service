@@ -11,7 +11,7 @@ const S3_SDK_IMPORT_PATTERN = /['"]@aws-sdk\/client-s3['"]/
 
 const AUTH_CLIENT_ALLOWED_PREFIX = join('reference-data', 'validation')
 const CONCRETE_AUTH_CLIENT_IMPORT_PATTERN =
-  /['"].*\/(authentication\/entra-token-authenticator|authentication\/entra-metadata-resolver|authorization\/user-profile-service-client)\.js['"]/
+  /['"].*\/(authentication\/entra-token-authenticator|authentication\/tenant-token-authenticator|authentication\/entra-metadata-resolver|authorization\/user-profile-service-client)\.js['"]/
 
 function collectJsFiles(directory) {
   return readdirSync(directory).flatMap((entry) => {

@@ -27,6 +27,7 @@ import {
   parseUploadedFileContent,
   resolveUploadMetadata,
   validateCollectionUpload,
+  buildReferenceContext,
   replaceCollection
 } from '#/reference-data/command/index.js'
 import { PROCESSING_STAGE } from '#/reference-data/cache-refresh/dataset-processing.js'
@@ -169,7 +170,8 @@ async function handleValidationOnly({
   collection,
   correlationId,
   metadata,
-  actorId
+  actorId,
+  store
 }) {
   const startedAt = Date.now()
   logger.info(
@@ -181,7 +183,8 @@ async function handleValidationOnly({
     dataset,
     schemaVersion,
     collection,
-    correlationId
+    correlationId,
+    referenceContext: buildReferenceContext({ dataset, collection, store })
   })
   const durationMs = Date.now() - startedAt
 
@@ -466,7 +469,8 @@ export function createUploadValidationController({
         collection,
         correlationId,
         metadata,
-        actorId: actor.actorId
+        actorId: actor.actorId,
+        store
       })
 
       return h
