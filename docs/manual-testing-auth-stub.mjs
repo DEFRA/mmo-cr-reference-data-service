@@ -116,9 +116,9 @@ User Profile Service stub listening on http://localhost:${USER_PROFILE_SERVICE_P
 
 Paste the following into the terminal where you'll run "npm run dev", then (re)start the app:
 
-export ENTRA_ISSUER=${ENTRA_ISSUER}
-export ENTRA_AUDIENCE=${ENTRA_AUDIENCE}
-export ENTRA_OIDC_METADATA_URL=http://localhost:${ENTRA_PORT}/.well-known/openid-configuration
+export ENTRA_USER_ISSUER=${ENTRA_ISSUER}
+export ENTRA_USER_AUDIENCE=${ENTRA_AUDIENCE}
+export ENTRA_USER_OIDC_METADATA_URL=http://localhost:${ENTRA_PORT}/.well-known/openid-configuration
 export ENTRA_USER_ID_CLAIM=${ENTRA_IDENTIFIER_CLAIM}
 export AUTHORIZATION_SERVICE_ID=${AUTHORIZATION_SERVICE_ID}
 export AUTHORIZATION_USER_ROLES_URL_TEMPLATE=http://localhost:${USER_PROFILE_SERVICE_PORT}/user-roles/{entraObjectId}

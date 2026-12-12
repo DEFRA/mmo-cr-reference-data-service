@@ -31,6 +31,8 @@ const TEST_RUN_PREFIX = `e2e-${randomUUID()}`
 
 const ENTRA_ISSUER = 'https://login.example.com/e2e-tenant-id/v2.0'
 const ENTRA_AUDIENCE = 'api://e2e-reference-data-service'
+const ENTRA_STAFF_ISSUER = 'https://staff.example.com/e2e-staff-tenant/v2.0'
+const ENTRA_STAFF_AUDIENCE = 'api://e2e-reference-data-service-staff'
 const ENTRA_IDENTIFIER_CLAIM = 'oid'
 const AUTHORIZATION_SERVICE_ID = 'reference-data-service'
 const DUMMY_AWS_SECRET = 'test'
@@ -41,11 +43,15 @@ const DUMMY_AWS_SECRET = 'test'
 const READER_OID = 'e2e-reader'
 const WRITER_OID = 'e2e-writer'
 const NO_ROLE_OID = 'e2e-none'
+const STAFF_READER_OID = 'e2e-staff-reader'
+const STAFF_NO_ROLE_OID = 'e2e-staff-none'
 
 const ROLES_BY_OID = {
   [READER_OID]: ['PH1234--Observer'],
   [WRITER_OID]: ['PH1234--Observer', 'PH1234--DataAdmin'],
-  [NO_ROLE_OID]: []
+  [NO_ROLE_OID]: [],
+  [STAFF_READER_OID]: ['admin--Observer'],
+  [STAFF_NO_ROLE_OID]: []
 }
 
 const ROLE_DEFINITIONS = [
@@ -63,6 +69,9 @@ const ROLE_DEFINITIONS = [
 let READ_TOKEN
 let WRITE_TOKEN
 let NO_PERMISSION_TOKEN
+let STAFF_READ_TOKEN
+let STAFF_NO_PERMISSION_TOKEN
+let STAFF_TOKEN_WITH_USER_AUDIENCE
 // A plain opaque string, never a signed JWT — proves the real authenticator
 // rejects any non-Entra credential outright, with no legacy mock fallback.
 const LEGACY_MOCK_TOKEN = 'e2e-legacy-mock-token'
@@ -106,12 +115,17 @@ async function createSigningMaterial(kid = 'e2e-key-1') {
   return { privateKey, jwk }
 }
 
-async function signActorToken(privateKey, kid, oid) {
+async function signActorToken(
+  privateKey,
+  kid,
+  oid,
+  { issuer = ENTRA_ISSUER, audience = ENTRA_AUDIENCE } = {}
+) {
   return new SignJWT({ [ENTRA_IDENTIFIER_CLAIM]: oid })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setIssuedAt()
-    .setIssuer(ENTRA_ISSUER)
-    .setAudience(ENTRA_AUDIENCE)
+    .setIssuer(issuer)
+    .setAudience(audience)
     .setExpirationTime('1h')
     .sign(privateKey)
 }
@@ -270,6 +284,28 @@ describe.skipIf(!floccyAvailable)(
         jwk.kid,
         NO_ROLE_OID
       )
+      const staffClaims = {
+        issuer: ENTRA_STAFF_ISSUER,
+        audience: ENTRA_STAFF_AUDIENCE
+      }
+      STAFF_READ_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_READER_OID,
+        staffClaims
+      )
+      STAFF_NO_PERMISSION_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_NO_ROLE_OID,
+        staffClaims
+      )
+      STAFF_TOKEN_WITH_USER_AUDIENCE = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_READER_OID,
+        { issuer: ENTRA_STAFF_ISSUER }
+      )
 
       vi.stubEnv('PORT', '0')
       vi.stubEnv('AWS_REGION', 'eu-west-2')
@@ -278,9 +314,12 @@ describe.skipIf(!floccyAvailable)(
       vi.stubEnv('AWS_ENDPOINT_URL', 'http://localhost:4566')
       vi.stubEnv('S3_FORCE_PATH_STYLE', 'true')
       vi.stubEnv('REFERENCE_DATA_BUCKET', BUCKET)
-      vi.stubEnv('ENTRA_ISSUER', ENTRA_ISSUER)
-      vi.stubEnv('ENTRA_AUDIENCE', ENTRA_AUDIENCE)
-      vi.stubEnv('ENTRA_OIDC_METADATA_URL', entraMetadataUrl)
+      vi.stubEnv('ENTRA_USER_ISSUER', ENTRA_ISSUER)
+      vi.stubEnv('ENTRA_USER_AUDIENCE', ENTRA_AUDIENCE)
+      vi.stubEnv('ENTRA_USER_OIDC_METADATA_URL', entraMetadataUrl)
+      vi.stubEnv('ENTRA_STAFF_ISSUER', ENTRA_STAFF_ISSUER)
+      vi.stubEnv('ENTRA_STAFF_AUDIENCE', ENTRA_STAFF_AUDIENCE)
+      vi.stubEnv('ENTRA_STAFF_OIDC_METADATA_URL', entraMetadataUrl)
       vi.stubEnv('ENTRA_USER_ID_CLAIM', ENTRA_IDENTIFIER_CLAIM)
       vi.stubEnv('AUTHORIZATION_SERVICE_ID', AUTHORIZATION_SERVICE_ID)
       vi.stubEnv(
@@ -771,6 +810,33 @@ describe.skipIf(!floccyAvailable)(
         headers: { authorization: `Bearer ${READ_TOKEN}` }
       })
       expect(mapPorts.statusCode).toBe(200)
+    })
+
+    test('workforce (staff) tenant tokens are authenticated and authorised by role', async () => {
+      const staffRead = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${STAFF_READ_TOKEN}` }
+      })
+      expect(staffRead.statusCode).toBe(200)
+
+      const staffNoRole = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${STAFF_NO_PERMISSION_TOKEN}` }
+      })
+      expect(staffNoRole.statusCode).toBe(403)
+
+      const staffWrongAudience = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${STAFF_TOKEN_WITH_USER_AUDIENCE}` }
+      })
+      expect(staffWrongAudience.statusCode).toBe(401)
+
+      const serialisedLogs = JSON.stringify(capturedLogs)
+      expect(serialisedLogs).not.toContain(STAFF_READ_TOKEN)
+      expect(serialisedLogs).not.toContain(STAFF_NO_PERMISSION_TOKEN)
     })
 
     test('security and logging smoke checks', async () => {

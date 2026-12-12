@@ -4,6 +4,8 @@ import './datasets/register.js'
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { LOG_EVENTS } from '#/common/domain/log-events.js'
+import { CALLER_KINDS } from '#/common/contracts/authentication-client.js'
+import { createTenantTokenAuthenticator } from './authentication/tenant-token-authenticator.js'
 import { createEntraMetadataResolver } from './authentication/entra-metadata-resolver.js'
 import { createEntraTokenAuthenticator } from './authentication/entra-token-authenticator.js'
 import { createUserProfileServiceClient } from './authorization/user-profile-service-client.js'
@@ -21,49 +23,73 @@ export { requireAuthenticatedActor } from './authentication/permission-check.js'
 
 const logger = createLogger()
 
-// Production composition root for Entra External ID token authentication (Step
-// 03); the sole component permitted to construct this concrete authenticator.
-// Constructing it performs no network call — metadata/signing keys are only
-// fetched the first time a token is verified.
-const entraMetadataResolver = createEntraMetadataResolver({
-  metadataUrl: config.get('entra.metadataUrl'),
-  requestTimeoutMs: config.get('entra.requestTimeoutMs'),
-  metadataRefreshIntervalSeconds: config.get(
-    'entra.metadataRefreshIntervalSeconds'
-  ),
-  minimumRefreshIntervalSeconds: config.get(
-    'entra.minimumRefreshIntervalSeconds'
+// Production composition root for Microsoft Entra token authentication; the sole
+// component permitted to construct these concrete authenticators. One metadata
+// resolver and one authenticator are built per configured tenant (customer "user"
+// tenant, and the optional workforce "staff" tenant), and a thin selector routes each
+// token to its tenant by issuer. Constructing them performs no network call —
+// metadata/signing keys are only fetched the first time a token is verified. A tenant
+// with no issuer configured is simply not registered, so its tokens fail closed.
+const onAuthenticationSuccess = ({ stage, correlationId }) =>
+  logger.info(
+    {
+      event: LOG_EVENTS.AUTHENTICATION_STAGE_SUCCEEDED,
+      stage,
+      outcome: 'success',
+      correlationId
+    },
+    `Entra token authentication stage succeeded: ${stage}`
   )
-})
 
-const tokenAuthenticator = createEntraTokenAuthenticator({
-  issuer: config.get('entra.issuer'),
-  audience: config.get('entra.audience'),
-  allowedAlgorithms: config.get('entra.allowedSigningAlgorithms'),
-  identifierClaim: config.get('entra.identifierClaim'),
-  metadataResolver: entraMetadataResolver,
-  onSuccess: ({ stage, correlationId }) =>
-    logger.info(
-      {
-        event: LOG_EVENTS.AUTHENTICATION_STAGE_SUCCEEDED,
-        stage,
-        outcome: 'success',
-        correlationId
-      },
-      `Entra token authentication stage succeeded: ${stage}`
+const onAuthenticationFailure = ({ stage, reason, detail, correlationId }) =>
+  logger.warn(
+    {
+      event: LOG_EVENTS.AUTHENTICATION_STAGE_FAILED,
+      stage,
+      outcome: 'failure',
+      reason,
+      detail,
+      correlationId
+    },
+    `Entra token authentication stage failed: ${stage} (${reason})`
+  )
+
+function buildTenant(kind, configKey) {
+  const issuer = config.get(`${configKey}.issuer`)
+  if (issuer === null) {
+    return null
+  }
+  const metadataResolver = createEntraMetadataResolver({
+    metadataUrl: config.get(`${configKey}.metadataUrl`),
+    requestTimeoutMs: config.get('entra.requestTimeoutMs'),
+    metadataRefreshIntervalSeconds: config.get(
+      'entra.metadataRefreshIntervalSeconds'
     ),
-  onFailure: ({ stage, reason, detail, correlationId }) =>
-    logger.warn(
-      {
-        event: LOG_EVENTS.AUTHENTICATION_STAGE_FAILED,
-        stage,
-        outcome: 'failure',
-        reason,
-        detail,
-        correlationId
-      },
-      `Entra token authentication stage failed: ${stage} (${reason})`
+    minimumRefreshIntervalSeconds: config.get(
+      'entra.minimumRefreshIntervalSeconds'
     )
+  })
+  return {
+    kind,
+    issuer,
+    authenticator: createEntraTokenAuthenticator({
+      issuer,
+      audience: config.get(`${configKey}.audience`),
+      allowedAlgorithms: config.get('entra.allowedSigningAlgorithms'),
+      identifierClaim: config.get('entra.identifierClaim'),
+      metadataResolver,
+      onSuccess: onAuthenticationSuccess,
+      onFailure: onAuthenticationFailure
+    })
+  }
+}
+
+const tokenAuthenticator = createTenantTokenAuthenticator({
+  tenants: [
+    buildTenant(CALLER_KINDS.USER, 'entra.user'),
+    buildTenant(CALLER_KINDS.STAFF, 'entra.staff')
+  ].filter(Boolean),
+  onFailure: onAuthenticationFailure
 })
 
 // Production composition root for User Profile Service-backed role authorization

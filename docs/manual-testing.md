@@ -58,7 +58,7 @@ change:
 | --------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `AWS_ACCESS_KEY_ID`                                                                                       | `required`                      | `test`                            | Floci accepts any static credential; `test` matches [compose/aws.env](../compose/aws.env)                                                                                            |
 | `AWS_SECRET_ACCESS_KEY`                                                                                   | `required`                      | `test`                            | Same as above                                                                                                                                                                        |
-| `ENTRA_ISSUER`, `ENTRA_AUDIENCE`, `ENTRA_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`                        | _(empty)_                       | values printed by the stub script | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                         |
+| `ENTRA_USER_ISSUER`, `ENTRA_USER_AUDIENCE`, `ENTRA_USER_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`         | _(empty)_                       | values printed by the stub script | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                         |
 | `AUTHORIZATION_SERVICE_ID`, `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`, `AUTHORIZATION_ROLE_DEFINITIONS_URL` | _(empty)_                       | values printed by the stub script | Must point at the local User Profile Service stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authorization check fails closed (503) |
 | `AWS_ENDPOINT_URL`                                                                                        | `http://localhost:4566`         | _(no change)_                     | Matches Floci's exposed port in [compose.yml](../compose.yml)                                                                                                                        |
 | `S3_FORCE_PATH_STYLE`                                                                                     | `true`                          | _(no change)_                     | Required by Floci                                                                                                                                                                    |
@@ -87,9 +87,9 @@ node docs/manual-testing-auth-stub.mjs
 
 ```bash
 # 2b. In the terminal where the app runs: paste the printed exports, then (re)start
-export ENTRA_ISSUER=https://login.example.com/manual-testing-tenant/v2.0
-export ENTRA_AUDIENCE=api://manual-testing-reference-data-service
-export ENTRA_OIDC_METADATA_URL=http://localhost:4598/.well-known/openid-configuration
+export ENTRA_USER_ISSUER=https://login.example.com/manual-testing-tenant/v2.0
+export ENTRA_USER_AUDIENCE=api://manual-testing-reference-data-service
+export ENTRA_USER_OIDC_METADATA_URL=http://localhost:4598/.well-known/openid-configuration
 export ENTRA_USER_ID_CLAIM=oid
 export AUTHORIZATION_SERVICE_ID=reference-data-service
 export AUTHORIZATION_USER_ROLES_URL_TEMPLATE=http://localhost:4599/user-roles/{entraObjectId}

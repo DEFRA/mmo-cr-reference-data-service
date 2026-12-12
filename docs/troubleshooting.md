@@ -117,9 +117,13 @@ failed) or `503 authorization_service_unavailable` (the User Profile Service cou
 reached).
 
 Entra metadata/signing-key requests apply a bounded timeout (`ENTRA_REQUEST_TIMEOUT_MS`,
-default 2000ms). Confirm `ENTRA_ISSUER`, `ENTRA_AUDIENCE`, and `ENTRA_OIDC_METADATA_URL` are
-set and reachable; any metadata failure or an invalid/expired/mis-issued token is reported as
-`401 unauthorized` (never a 503), since token authentication always fails closed.
+default 2000ms). Confirm `ENTRA_USER_ISSUER`, `ENTRA_USER_AUDIENCE`, and `ENTRA_USER_OIDC_METADATA_URL` (and the
+`ENTRA_STAFF_*` equivalents when staff access is enabled) are set and reachable; any metadata failure or an invalid/expired/mis-issued token is reported as
+`401 unauthorized` (never a 503), since token authentication always fails closed. A token whose
+issuer matches no configured tenant is logged as `tenant-selection` / `unknown-issuer` (the issuer
+value itself is never logged); staff tokens fail this way while staff access is disabled. If the
+service fails to start with a staff-configuration error, set all three `ENTRA_STAFF_*` values or
+none, and use an issuer different from `ENTRA_USER_ISSUER`.
 
 User Profile Service requests apply a bounded timeout (`USER_PROFILE_SERVICE_TIMEOUT_MS`,
 default 2000ms) and a small number of bounded retries (`USER_PROFILE_SERVICE_RETRY_COUNT`,

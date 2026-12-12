@@ -44,9 +44,12 @@ describe('#config', () => {
     expect(config.get('health.dependencyProbeTimeoutMs')).toBe(2000)
     expect(config.get('observability.metricsEnabled')).toBe(false)
     expect(config.get('observability.auditEnabled')).toBe(false)
-    expect(config.get('entra.issuer')).toBeNull()
-    expect(config.get('entra.audience')).toBeNull()
-    expect(config.get('entra.metadataUrl')).toBeNull()
+    expect(config.get('entra.user.issuer')).toBeNull()
+    expect(config.get('entra.user.audience')).toBeNull()
+    expect(config.get('entra.user.metadataUrl')).toBeNull()
+    expect(config.get('entra.staff.issuer')).toBeNull()
+    expect(config.get('entra.staff.audience')).toBeNull()
+    expect(config.get('entra.staff.metadataUrl')).toBeNull()
     expect(config.get('entra.allowedSigningAlgorithms')).toEqual(['RS256'])
     expect(config.get('entra.identifierClaim')).toBeNull()
     expect(config.get('entra.requestTimeoutMs')).toBe(2000)
@@ -69,7 +72,7 @@ describe('#config', () => {
   test('loads valid deployed-style configuration without a custom AWS endpoint', async () => {
     process.env.AWS_REGION = 'eu-west-1'
     process.env.REFERENCE_DATA_BUCKET = 'mmo-cr-reference-data-prod'
-    process.env.ENTRA_ISSUER = 'https://login.example.com/tenant-id/v2.0'
+    process.env.ENTRA_USER_ISSUER = 'https://login.example.com/tenant-id/v2.0'
 
     const config = await loadConfig()
 
@@ -78,7 +81,7 @@ describe('#config', () => {
     expect(config.get('referenceData.bucket')).toBe(
       'mmo-cr-reference-data-prod'
     )
-    expect(config.get('entra.issuer')).toBe(
+    expect(config.get('entra.user.issuer')).toBe(
       'https://login.example.com/tenant-id/v2.0'
     )
   })
@@ -239,9 +242,9 @@ describe('#config', () => {
 
   describe('entra and User Profile Service configuration', () => {
     test('accepts valid Entra and User Profile Service overrides', async () => {
-      process.env.ENTRA_ISSUER = 'https://entra.example.com/tenant-id/v2.0'
-      process.env.ENTRA_AUDIENCE = 'api://reference-data-service'
-      process.env.ENTRA_OIDC_METADATA_URL =
+      process.env.ENTRA_USER_ISSUER = 'https://entra.example.com/tenant-id/v2.0'
+      process.env.ENTRA_USER_AUDIENCE = 'api://reference-data-service'
+      process.env.ENTRA_USER_OIDC_METADATA_URL =
         'https://entra.example.com/.well-known/openid-configuration'
       process.env.ENTRA_ALLOWED_ALGORITHMS = 'RS256,ES384'
       process.env.ENTRA_USER_ID_CLAIM = 'oid'
@@ -253,11 +256,13 @@ describe('#config', () => {
 
       const config = await loadConfig()
 
-      expect(config.get('entra.issuer')).toBe(
+      expect(config.get('entra.user.issuer')).toBe(
         'https://entra.example.com/tenant-id/v2.0'
       )
-      expect(config.get('entra.audience')).toBe('api://reference-data-service')
-      expect(config.get('entra.metadataUrl')).toBe(
+      expect(config.get('entra.user.audience')).toBe(
+        'api://reference-data-service'
+      )
+      expect(config.get('entra.user.metadataUrl')).toBe(
         'https://entra.example.com/.well-known/openid-configuration'
       )
       expect(config.get('entra.allowedSigningAlgorithms')).toEqual([
@@ -275,21 +280,103 @@ describe('#config', () => {
     })
 
     test('rejects an invalid Entra issuer URL', async () => {
-      process.env.ENTRA_ISSUER = 'not-a-url'
+      process.env.ENTRA_USER_ISSUER = 'not-a-url'
 
       await expect(loadConfig()).rejects.toThrow()
     })
 
     test('rejects an empty Entra audience', async () => {
-      process.env.ENTRA_AUDIENCE = '   '
+      process.env.ENTRA_USER_AUDIENCE = '   '
 
       await expect(loadConfig()).rejects.toThrow()
     })
 
     test('rejects an invalid Entra OIDC metadata URL', async () => {
-      process.env.ENTRA_OIDC_METADATA_URL = 'not-a-url'
+      process.env.ENTRA_USER_OIDC_METADATA_URL = 'not-a-url'
 
       await expect(loadConfig()).rejects.toThrow()
+    })
+
+    describe('workforce (staff) tenant', () => {
+      const STAFF = {
+        ENTRA_STAFF_ISSUER: 'https://staff.example.com/staff-tenant/v2.0',
+        ENTRA_STAFF_AUDIENCE: 'api://reference-data-service-staff',
+        ENTRA_STAFF_OIDC_METADATA_URL:
+          'https://staff.example.com/.well-known/openid-configuration'
+      }
+
+      test('accepts a complete staff tenant configuration', async () => {
+        Object.assign(process.env, STAFF)
+
+        const config = await loadConfig()
+
+        expect(config.get('entra.staff.issuer')).toBe(STAFF.ENTRA_STAFF_ISSUER)
+        expect(config.get('entra.staff.audience')).toBe(
+          STAFF.ENTRA_STAFF_AUDIENCE
+        )
+        expect(config.get('entra.staff.metadataUrl')).toBe(
+          STAFF.ENTRA_STAFF_OIDC_METADATA_URL
+        )
+      })
+
+      test.each(Object.keys(STAFF))(
+        'fails startup when only %s is missing from the staff set',
+        async (missing) => {
+          Object.assign(process.env, STAFF)
+          delete process.env[missing]
+
+          await expect(loadConfig()).rejects.toThrow(/partial/)
+        }
+      )
+
+      test('fails startup when only one staff value is set', async () => {
+        process.env.ENTRA_STAFF_AUDIENCE = STAFF.ENTRA_STAFF_AUDIENCE
+
+        await expect(loadConfig()).rejects.toThrow(/partial/)
+      })
+
+      test('fails startup when the staff issuer equals the user issuer', async () => {
+        Object.assign(process.env, STAFF)
+        process.env.ENTRA_USER_ISSUER = STAFF.ENTRA_STAFF_ISSUER
+
+        await expect(loadConfig()).rejects.toThrow(/must differ/)
+      })
+
+      test('rejects an invalid staff issuer URL', async () => {
+        process.env.ENTRA_STAFF_ISSUER = 'not-a-url'
+
+        await expect(loadConfig()).rejects.toThrow()
+      })
+    })
+
+    describe('deprecated un-prefixed customer-tenant names', () => {
+      test('falls back to ENTRA_ISSUER, ENTRA_AUDIENCE and ENTRA_OIDC_METADATA_URL', async () => {
+        process.env.ENTRA_ISSUER = 'https://legacy.example.com/tenant/v2.0'
+        process.env.ENTRA_AUDIENCE = 'api://legacy'
+        process.env.ENTRA_OIDC_METADATA_URL =
+          'https://legacy.example.com/.well-known/openid-configuration'
+
+        const config = await loadConfig()
+
+        expect(config.get('entra.user.issuer')).toBe(
+          'https://legacy.example.com/tenant/v2.0'
+        )
+        expect(config.get('entra.user.audience')).toBe('api://legacy')
+        expect(config.get('entra.user.metadataUrl')).toBe(
+          'https://legacy.example.com/.well-known/openid-configuration'
+        )
+      })
+
+      test('prefers the ENTRA_USER_* name when both are set', async () => {
+        process.env.ENTRA_ISSUER = 'https://legacy.example.com/tenant/v2.0'
+        process.env.ENTRA_USER_ISSUER = 'https://new.example.com/tenant/v2.0'
+
+        const config = await loadConfig()
+
+        expect(config.get('entra.user.issuer')).toBe(
+          'https://new.example.com/tenant/v2.0'
+        )
+      })
     })
 
     test('rejects an unapproved Entra signing algorithm', async () => {
