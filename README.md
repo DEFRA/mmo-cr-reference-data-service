@@ -265,7 +265,7 @@ A machine-readable [OpenAPI 3.1 contract](./openapi/openapi.yaml) is also publis
 | `GET: /health/dependencies`                                  | Safe dependency status summary (see below)                 |
 | `GET: /openapi.json`, `/openapi.yaml`                        | This service's OpenAPI 3.1 contract (JSON/YAML, see below) |
 | `GET: /api/v1/reference-data/manifest`                       | Active dataset versions and metadata (see below)           |
-| `GET: /api/v1/reference-data/vessels`, `/vessels/{id}`       | Vessel reference data (canonical/mobile)                   |
+| `GET: /api/v1/reference-data/vessels`, `/vessels/{id}`       | Vessel reference data (single enriched representation)     |
 | `GET: /api/v1/reference-data/gears`, `/gears/{id}`           | Gear reference data (canonical/mobile)                     |
 | `GET: /api/v1/reference-data/ports`, `/ports/{id}`           | Port reference data (canonical/mobile), radius search      |
 | `GET: /api/v1/reference-data/species`, `/species/{id}`       | Species reference data (canonical/mobile)                  |

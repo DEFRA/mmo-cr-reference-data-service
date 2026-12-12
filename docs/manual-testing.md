@@ -171,7 +171,7 @@ VESSEL_ID=00000000-0000-4000-8000-000000000011
 curl -s "$BASE_URL/api/v1/reference-data/vessels" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# Item, canonical vs mobile
+# Item (view is ignored on vessels: both calls return the same enriched record)
 curl -s "$BASE_URL/api/v1/reference-data/vessels/$VESSEL_ID" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/vessels/$VESSEL_ID?view=mobile" \
@@ -211,7 +211,7 @@ GEAR_ID=00000000-0000-4000-8000-000000000025
 curl -s "$BASE_URL/api/v1/reference-data/gears" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# Item, canonical vs mobile
+# Item (view is ignored on vessels: both calls return the same enriched record)
 curl -s "$BASE_URL/api/v1/reference-data/gears/$GEAR_ID" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/gears/$GEAR_ID?view=mobile" \

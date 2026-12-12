@@ -53,10 +53,21 @@ function getRawRecords(collection, config) {
 // prepareRecords enrichment (e.g. denormalised search fields) is for internal
 // filter/search/sort matching only; output must always reflect the original raw
 // record, in every view, so internal fields never leak into API responses.
-function getPreparedRecords(rawRecords, collection, config) {
+function getPreparedRecords(rawRecords, collection, config, related) {
   return config.prepareRecords
-    ? config.prepareRecords(rawRecords, collection)
+    ? config.prepareRecords(rawRecords, collection, related)
     : rawRecords
+}
+
+// Active snapshots of the config's related datasets, read from the store only; an
+// unloaded dataset is simply absent (callers degrade, e.g. unresolved names are null).
+function loadRelatedCollections(store, config) {
+  return Object.fromEntries(
+    config.relatedDatasets.map((dataset) => [
+      dataset,
+      store.getCollection(dataset)
+    ])
+  )
 }
 
 function buildRawRecordLookup(rawRecords, config) {
@@ -67,16 +78,20 @@ function buildProjectionContext(
   collection,
   config,
   parsedRequest,
-  projectionContext
+  projectionContext,
+  related
 ) {
   return {
-    ...(config.buildContext ? config.buildContext(collection) : {}),
+    ...(config.buildContext ? config.buildContext(collection, related) : {}),
     ...projectionContext,
     ...parsedRequest.customFilterValues
   }
 }
 
 function projectRecord(record, config, view, context) {
+  if (config.recordProjector) {
+    return config.recordProjector(record, context)
+  }
   if (view !== REPRESENTATIONS.MOBILE) {
     return record
   }
@@ -122,15 +137,17 @@ function queryCollection(
   const startedAt = Date.now()
   const { collection, metadata } = loadSnapshot(store, config.dataset)
   const parsedRequest = parseCollectionQuery(config, rawQuery)
+  const related = loadRelatedCollections(store, config)
   const rawRecords = getRawRecords(collection, config)
-  const records = getPreparedRecords(rawRecords, collection, config)
+  const records = getPreparedRecords(rawRecords, collection, config, related)
   const rawByGuid = buildRawRecordLookup(rawRecords, config)
   const result = runCollectionQuery({ config, records, parsedRequest })
   const context = buildProjectionContext(
     collection,
     config,
     parsedRequest,
-    projectionContext
+    projectionContext,
+    related
   )
 
   logQueryCompleted(logger, {
@@ -188,7 +205,8 @@ function getItemById(
     collection,
     config,
     parsedRequest,
-    projectionContext
+    projectionContext,
+    loadRelatedCollections(store, config)
   )
 
   logQueryCompleted(logger, {

@@ -33,6 +33,8 @@ async function buildTestServer() {
             externalMark: 'PH1234',
             registrationNumber: 'PH1234'
           },
+          administration: 'England',
+          adminPort: { code: 'GBPLY' },
           typeCode: 'FISHING',
           registrationCountryCode: 'GBR',
           lengthOverallMetres: 8.74,
@@ -43,6 +45,11 @@ async function buildTestServer() {
       ]
     },
     { collectionId: 'c1', schemaVersion: '1.0', version: 'v1' }
+  )
+  store.setCollection(
+    'ports',
+    { items: [{ code: 'GBPLY', name: 'Plymouth' }] },
+    { collectionId: 'p1', schemaVersion: '1.0', version: 'pv1' }
   )
   const query = createCollectionQueryService({ store })
   const { collectionHandler, itemHandler } = createCollectionRouteController({
@@ -73,16 +80,45 @@ describe('#vesselsRoute', () => {
     expect(body.view).toBe('canonical')
   })
 
-  test('returns the mobile vessel collection', async () => {
+  test('returns the enriched vessel record', async () => {
     server = await buildTestServer()
-    const response = await server.inject({
-      method: 'GET',
-      url: `${COLLECTION_PATH}?view=mobile`,
-      headers: { authorization: 'Bearer read-token' }
+    const response = await injectAuthenticatedGet(server, COLLECTION_PATH)
+    const [vessel] = JSON.parse(response.payload).items
+
+    expect(vessel).toMatchObject({
+      id: VESSEL_ID,
+      administration: 'England',
+      adminPort: { code: 'GBPLY', name: 'Plymouth' },
+      pln: 'PH1234',
+      cfr: 'GBR000A1234',
+      displayName: 'ACHILLES PH1234',
+      identifiers: { mmsi: '232001234' }
     })
-    const body = JSON.parse(response.payload)
-    expect(body.items[0]).toHaveProperty('displayName')
   })
+
+  test.each(['mobile', 'canonical', 'anything'])(
+    'view=%s returns the same items as no view, with no 400',
+    async (view) => {
+      server = await buildTestServer()
+      const baseline = await injectAuthenticatedGet(server, COLLECTION_PATH)
+      const withView = await injectAuthenticatedGet(
+        server,
+        `${COLLECTION_PATH}?view=${view}`
+      )
+      const item = await injectAuthenticatedGet(
+        server,
+        `/__test/vessels/${VESSEL_ID}?view=${view}`
+      )
+
+      expect(withView.statusCode).toBe(200)
+      expect(JSON.parse(withView.payload).items).toEqual(
+        JSON.parse(baseline.payload).items
+      )
+      expect(JSON.parse(item.payload)).toEqual(
+        JSON.parse(baseline.payload).items[0]
+      )
+    }
+  )
 
   test('searches by name', async () => {
     server = await buildTestServer()

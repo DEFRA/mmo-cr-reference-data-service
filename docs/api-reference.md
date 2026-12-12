@@ -205,7 +205,10 @@ Example response:
 
 ## Canonical and mobile views
 
-Every dataset collection/item route accepts `?view=canonical` (default) or `?view=mobile`.
+Gears, ports and species collection/item routes accept `?view=canonical` (default) or
+`?view=mobile`. **Vessels are the exception**: they have a single enriched representation (see
+[Vessels](#vessels)); `view` is still accepted on vessel routes with any value but is ignored and
+only echoed in the collection body's `view` field.
 
 - **`canonical`** returns the complete, authoritative record (every legacy-aligned field, full
   GUID and business-identifier set).
@@ -214,44 +217,13 @@ Every dataset collection/item route accepts `?view=canonical` (default) or `?vie
   only fields (denormalised search text, lookup-index scaffolding) are always stripped. Mobile
   projections are never separately persisted — they are computed per request from the active
   canonical collection.
-- An unsupported `view` value returns `400 invalid_request`.
+- An unsupported `view` value on gears, ports or species returns `400 invalid_request`.
 
 | Dataset   | Mobile fields                                                                                                                                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vessels` | `id`, `name`, `pln`, `cfr`, `displayName`, `lengthOverallMetres`                                                                                                                                                                               |
 | `gears`   | `id`, `code`, `name`, `category { id, code, name }`, `pairFishing`, `requiredMeasurementIds`, `variableMeasurementIds`, plus a collection-level `measurements` array and (when `vesselLengthMetres` was supplied) a `context.vesselLengthBand` |
 | `ports`   | `id`, `code`, `name`, `displayName`, `coordinate`                                                                                                                                                                                              |
 | `species` | `id`, `faoCode`, `scientificName`, `displayName` (resolved per [Species](#species) below)                                                                                                                                                      |
-
-Example — vessel canonical vs mobile:
-
-```json
-// GET /api/v1/reference-data/vessels/00000000-0000-4000-8000-000000000011
-{
-  "id": "00000000-0000-4000-8000-000000000011",
-  "name": "Example Vessel",
-  "namePln": null,
-  "identifiers": {
-    "cfr": "GBR000A12345",
-    "externalMark": "PZ1",
-    "registrationNumber": "R12345"
-  },
-  "lengthOverallMetres": 9.5,
-  "status": "active"
-}
-```
-
-```json
-// GET /api/v1/reference-data/vessels/00000000-0000-4000-8000-000000000011?view=mobile
-{
-  "id": "00000000-0000-4000-8000-000000000011",
-  "name": "Example Vessel",
-  "pln": "PZ1",
-  "cfr": "GBR000A12345",
-  "displayName": "Example Vessel PZ1",
-  "lengthOverallMetres": 9.5
-}
-```
 
 ## Vessels
 
@@ -270,10 +242,55 @@ GET /api/v1/reference-data/vessels/{id}
 | `sort`                                                     | One of `name`, `namePln`, `cfr`, `externalMark`, `registrationNumber`, |
 | `lengthOverallMetres`; prefix with `-` for descending      |
 | `offset`, `limit`                                          | Pagination (default limit 50, max 500)                                 |
-| `view`                                                     | `canonical` (default) / `mobile`                                       |
+| `view`                                                     | Accepted and **ignored** (any value, never `400`)                      |
 
 Unknown query parameters return `400 invalid_request`. Unknown `{id}` returns
 `404 reference_item_not_found`.
+
+### Vessel response representation
+
+`GET /vessels` and `GET /vessels/{id}` return one representation for every `view` value: all
+stored fields (including `administration` and `adminPort`) plus fields derived at response time
+and never persisted:
+
+| Derived field    | Rule                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `pln`            | `identifiers.externalMark`, else `identifiers.registrationNumber`, else `null`                  |
+| `cfr`            | `identifiers.cfr`, else `null`                                                                  |
+| `displayName`    | `namePln` when non-blank, else `name` + ` ` + `pln`, else `name`                                |
+| `adminPort.name` | Name of the port with that `code` in the active `ports` dataset; `null` if it is not resolvable |
+
+`adminPort` is `null` when the vessel has none. The previous vessel `mobile` projection no longer
+exists: `?view=mobile` now returns this full record (the mobile view was not in use). ETags keep
+their existing mechanism (deterministic per collection revision and parsed request).
+
+```json
+// GET /api/v1/reference-data/vessels/73168db4-1996-46f8-91cb-2288fe2e689c
+{
+  "id": "73168db4-1996-46f8-91cb-2288fe2e689c",
+  "name": "ACHILLES",
+  "namePln": "ACHILLES PH1234",
+  "identifiers": {
+    "cfr": "GBR000A1234",
+    "uvi": null,
+    "mmsi": "232001234",
+    "ircs": "MABC7",
+    "externalMark": "PH1234",
+    "registrationNumber": "PH1234"
+  },
+  "administration": "England",
+  "adminPort": { "code": "GBPLY", "name": "Plymouth" },
+  "typeCode": "FISHING",
+  "registrationCountryCode": "GBR",
+  "lengthOverallMetres": 8.74,
+  "status": "active",
+  "activeFrom": "2015-03-17",
+  "activeTo": null,
+  "pln": "PH1234",
+  "cfr": "GBR000A1234",
+  "displayName": "ACHILLES PH1234"
+}
+```
 
 ### Vessel administration and admin port (schema 1.0, additive)
 

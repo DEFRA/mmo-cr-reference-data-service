@@ -103,7 +103,7 @@ standard JSON error envelope.
 
 **Scenario: A fisher opens the mobile app to start a catch record and picks their vessel.**
 
-- This service: searches/returns vessels (mobile view), returns details by id.
+- This service: searches/returns vessels (single enriched representation), returns details by id.
 - Not this service: authenticating the user, deciding which vessels the user is entitled to, storing the catch record.
 
 **Scenario: The user selects gear and is asked for gear measurements.**

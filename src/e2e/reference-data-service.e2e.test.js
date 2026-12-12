@@ -471,6 +471,12 @@ describe.skipIf(!floccyAvailable)(
       })
       expect(vessels.statusCode).toBe(200)
       expect(vessels.result.items[0].id).toMatch(/^[0-9a-f-]{36}$/i)
+      expect(vessels.result.items[0]).toMatchObject({
+        administration: 'England',
+        adminPort: { code: 'GBPLY', name: 'Plymouth' },
+        pln: 'PH1234',
+        displayName: 'ACHILLES PH1234'
+      })
 
       const gears = await server.inject({
         method: 'GET',

@@ -2,7 +2,10 @@
 
 import { createQueryConfiguration } from './query-configuration.js'
 import { DATASETS } from '#/common/domain/datasets.js'
-import { projectVesselToMobile } from './vessels-mobile-projector.js'
+import {
+  buildVesselProjectionContext,
+  projectVessel
+} from './vessels-projector.js'
 
 const IDENTIFIER_FILTERS = [
   { param: 'cfr', field: 'cfr', caseInsensitive: true },
@@ -48,5 +51,10 @@ export const vesselsQueryConfiguration = createQueryConfiguration({
   // "status" is a free-form string (Step 04); only the literal "active" is treated
   // as the active state for the common includeInactive filter.
   activeField: (vessel) => vessel.status === 'active',
-  mobileProjector: (vessel) => projectVesselToMobile(vessel)
+  // One representation for every `view` value (RD-2); no mobile projector.
+  ignoreView: true,
+  relatedDatasets: [DATASETS.PORTS],
+  buildContext: (_collection, related) =>
+    buildVesselProjectionContext(related[DATASETS.PORTS]),
+  recordProjector: projectVessel
 })

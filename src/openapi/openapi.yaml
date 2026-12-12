@@ -213,7 +213,7 @@ paths:
       summary: List/search vessels
       tags: [Vessels]
       parameters:
-        - $ref: '#/components/parameters/ViewParam'
+        - $ref: '#/components/parameters/VesselViewParam'
         - $ref: '#/components/parameters/QueryParam'
         - name: cfr
           in: query
@@ -265,7 +265,7 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatchHeader'
       responses:
         '200':
-          description: A page of vessels (canonical or mobile view).
+          description: A page of vessels in the single enriched representation.
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControlRead' }
@@ -286,20 +286,18 @@ paths:
       tags: [Vessels]
       parameters:
         - $ref: '#/components/parameters/GuidIdParam'
-        - $ref: '#/components/parameters/ViewParam'
+        - $ref: '#/components/parameters/VesselViewParam'
         - $ref: '#/components/parameters/IfNoneMatchHeader'
       responses:
         '200':
-          description: A single vessel (canonical or mobile view).
+          description: A single vessel in the single enriched representation.
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControlRead' }
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/VesselItem'
-                  - $ref: '#/components/schemas/VesselMobileItem'
+                $ref: '#/components/schemas/VesselResponseItem'
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -834,6 +832,14 @@ components:
       required: true
       schema: { type: string, format: uuid }
       description: The resource GUID.
+    VesselViewParam:
+      name: view
+      in: query
+      schema: { type: string }
+      description: >-
+        Accepted and ignored on vessel endpoints (any value, never `400`); vessels have a
+        single enriched representation.
+
     ViewParam:
       name: view
       in: query
@@ -1095,16 +1101,26 @@ components:
         activeFrom: { type: string, format: date }
         activeTo: { type: ['string', 'null'], format: date }
 
-    VesselMobileItem:
-      type: object
-      required: [id, name, pln, cfr, displayName, lengthOverallMetres]
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        pln: { type: ['string', 'null'] }
-        cfr: { type: ['string', 'null'] }
-        displayName: { type: string }
-        lengthOverallMetres: { type: number }
+    VesselResponseItem:
+      description: >-
+        Stored vessel fields plus fields derived at response time (never persisted).
+        `adminPort.name` is null when the code is not in the active ports dataset.
+      allOf:
+        - { $ref: '#/components/schemas/VesselItem' }
+        - type: object
+          required: [pln, cfr, displayName]
+          properties:
+            adminPort:
+              oneOf:
+                - type: 'null'
+                - type: object
+                  required: [code, name]
+                  properties:
+                    code: { type: string, minLength: 1 }
+                    name: { type: ['string', 'null'] }
+            pln: { type: ['string', 'null'] }
+            cfr: { type: ['string', 'null'] }
+            displayName: { type: string }
 
     VesselsCollectionResponse:
       allOf:
@@ -1113,16 +1129,13 @@ components:
           required: [dataset, view, total, items]
           properties:
             dataset: { type: string, const: vessels }
-            view: { type: string, enum: [canonical, mobile] }
+            view: { type: string }
             total: { type: integer, minimum: 0 }
             offset: { type: integer, minimum: 0 }
             limit: { type: integer, minimum: 1 }
             items:
               type: array
-              items:
-                oneOf:
-                  - { $ref: '#/components/schemas/VesselItem' }
-                  - { $ref: '#/components/schemas/VesselMobileItem' }
+              items: { $ref: '#/components/schemas/VesselResponseItem' }
 
     # ---------- Gears ----------
     GearCategory:
