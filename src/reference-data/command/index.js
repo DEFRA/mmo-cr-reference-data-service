@@ -8,6 +8,7 @@ export {
   resolveUploadMetadata
 } from './upload-request.js'
 export { validateCollectionUpload } from './validate-collection-upload.js'
+export { buildReferenceContext } from './build-reference-context.js'
 export { replaceCollection } from './replace-collection.js'
 export {
   bootstrapLocalReferenceData,
@@ -18,5 +19,6 @@ export {
 export {
   loadSeedCollection,
   getSeedFilePath,
-  SEED_DATASET_ORDER
+  SEED_DATASET_ORDER,
+  SEED_PROCESSING_ORDER
 } from './seed-loader.js'

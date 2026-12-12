@@ -19,6 +19,8 @@
         "externalMark": "PH1234",
         "registrationNumber": "PH1234"
       },
+      "administration": "England",
+      "adminPort": { "code": "GBPLY" },
       "typeCode": "FISHING",
       "registrationCountryCode": "GBR",
       "lengthOverallMetres": 8.74,

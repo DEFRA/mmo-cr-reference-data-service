@@ -25,6 +25,13 @@ const SEED_FILES = Object.freeze({
 // Canonical seed processing order (also the manifest's own deterministic dataset order).
 export const SEED_DATASET_ORDER = Object.freeze(Object.keys(SEED_FILES))
 
+// Bootstrap publication order: ports must be active before vessels, because vessels
+// reference port codes that are validated against the active ports dataset.
+export const SEED_PROCESSING_ORDER = Object.freeze([
+  DATASETS.PORTS,
+  ...SEED_DATASET_ORDER.filter((dataset) => dataset !== DATASETS.PORTS)
+])
+
 export function getSeedFilePath(dataset) {
   const fileName = SEED_FILES[dataset]
   if (!fileName) {

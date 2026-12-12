@@ -833,7 +833,9 @@ This explicit, local-development-only command:
    committed seed file — exactly the same pipeline used for a real API upload.
 3. Persists each collection as an immutable object and only then activates the shared
    manifest (through the existing Persistence Module — never a second S3 integration
-   point), one dataset at a time, in a fixed order.
+   point), one dataset at a time, in a fixed order — `ports` first, because
+   `vessels` reference port codes that are validated against the active ports
+   dataset.
 4. Prints a safe summary (`createdDatasets`/`unchangedDatasets`/`replacedDatasets`/
    `failedDatasets`) — never complete seed content or credentials.
 
@@ -842,6 +844,11 @@ skipped (no new object or manifest revision is written); a genuinely divergent o
 at the same seed version fails safely (`409 collection_version_exists`) rather than
 being silently overwritten. Unrelated, pre-existing manifest entries (e.g. a real
 collection you uploaded manually) are always preserved.
+
+> **After pulling the vessel `administration`/`adminPort` seed change**: the committed
+> `vessels` seed content changed but kept the `local-seed-1` version, so an
+> already-bootstrapped local bucket reports `409 collection_version_exists`. Run
+> `npm run floci:reset` and then `npm run reference-data:bootstrap` once.
 
 After bootstrapping, start the service as normal — ordinary startup hydration (not
 bootstrap) reads the now-populated bucket:

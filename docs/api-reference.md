@@ -275,6 +275,27 @@ GET /api/v1/reference-data/vessels/{id}
 Unknown query parameters return `400 invalid_request`. Unknown `{id}` returns
 `404 reference_item_not_found`.
 
+### Vessel administration and admin port (schema 1.0, additive)
+
+Every published vessel record carries:
+
+| Field            | Type                       | Rule                                                                                                                                        |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `administration` | string, **required**       | Exactly one of `England`, `Wales`, `Scotland`, `Northern Ireland`, `Isle of Man` (anything else is rejected with `invalid_enum_value`)      |
+| `adminPort`      | object or `null`, optional | `{ "code": "<ports code>" }` — a reference only. The port name is never stored; it is resolved from the active `ports` dataset at read time |
+
+`adminPort.code` is validated on upload against **every** port in the active `ports` dataset
+(inactive ports still resolve). An unknown code is rejected with
+`422 business_validation_failed` and the issue code `unknown_port_code` at
+`items[n].adminPort.code`. No vessel-specific RSS field is added: the RSS number is
+`identifiers.registrationNumber` (assumption A-01, pending data-owner confirmation).
+
+> **Publication order: ports before vessels.** A vessels upload that references any `adminPort`
+> needs the `ports` dataset to be loaded. If it is not, the request fails with a retryable
+> `503 reference_data_unavailable`, nothing is persisted and the previously active vessels
+> collection stays active. Publish (or hydrate) `ports` first, then `vessels`. The local bootstrap
+> already does this. A vessels collection with no `adminPort` values does not need ports.
+
 ## Gears
 
 ```http
@@ -472,6 +493,9 @@ Authorization: Bearer <token with reference-data.upload>
   envelope; a mismatch returns `400 invalid_request`).
 - Bounded by `REFERENCE_DATA_MAX_UPLOAD_BYTES` (25 MiB default) — exceeding it returns
   `413 payload_too_large` before the body is parsed.
+- For `vessels`, `adminPort.code` values are checked against the active `ports` dataset (see
+  [Vessel administration and admin port](#vessel-administration-and-admin-port-schema-10-additive));
+  if `ports` is not loaded the request fails with a retryable `503 reference_data_unavailable`.
 - Runs the full structural → canonical normalisation → business validation pipeline and returns
   counts, `changed`, and `warnings` — **never persists, never updates the manifest, never replaces
   the in-memory active collection**.
@@ -532,7 +556,8 @@ Runs the same validation/normalisation pipeline as the validation-only mode, the
 4. Returns the new (and, on replacement, previous) collection metadata.
 
 **Idempotency**: uploading the same `version` with the same content again succeeds with
-`idempotent: true` and performs no new writes. The same `version` with _different_ content returns
+`idempotent: true` and performs no new writes (if this instance's in-memory store does not yet
+hold that dataset, it is populated from the identical content). The same `version` with _different_ content returns
 `409 collection_version_exists`. A supplied `If-Match` that does not match the active manifest
 entry's `{collectionId, version}` ETag returns `409 collection_modified`. A failed replacement
 (validation failure, conflict, or persistence error) never modifies the active collection or

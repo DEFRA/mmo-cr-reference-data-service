@@ -1066,6 +1066,7 @@ components:
         - id
         - name
         - identifiers
+        - administration
         - typeCode
         - registrationCountryCode
         - lengthOverallMetres
@@ -1076,6 +1077,17 @@ components:
         name: { type: string, minLength: 1 }
         namePln: { type: ['string', 'null'] }
         identifiers: { $ref: '#/components/schemas/VesselIdentifiers' }
+        administration:
+          type: string
+          enum: [England, Wales, Scotland, Northern Ireland, Isle of Man]
+        adminPort:
+          description: Reference to a port by code; the name is resolved at read time and never stored.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 1 }
         typeCode: { type: string, minLength: 1 }
         registrationCountryCode: { type: string, minLength: 1 }
         lengthOverallMetres: { type: number, exclusiveMinimum: 0 }
