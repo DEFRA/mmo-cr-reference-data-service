@@ -18,6 +18,7 @@ evolves independently of this repo.
 - [8. Networking: calling and being called by other CDP services](#8-networking-calling-and-being-called-by-other-cdp-services)
 - [9. Promotion path and rollback](#9-promotion-path-and-rollback)
 - [10. Pre-deployment checklist](#10-pre-deployment-checklist)
+- [11. Admin UI support rollout and rollback](#11-admin-ui-support-rollout-and-rollback)
 
 ## 1. What this repo already provides for CDP
 
@@ -195,6 +196,7 @@ Before deploying to a new environment for the first time:
 - [ ] S3 bucket provisioned for this environment and its name set as `REFERENCE_DATA_BUCKET`
 - [ ] `ENTRA_USER_ISSUER` / `ENTRA_USER_AUDIENCE` / `ENTRA_USER_OIDC_METADATA_URL` set to that environment's real Entra tenant values (and, only if staff access is approved, all three `ENTRA_STAFF_*` values)
 - [ ] `AUTHORIZATION_SERVICE_ID` / `AUTHORIZATION_USER_ROLES_URL_TEMPLATE` / `AUTHORIZATION_ROLE_DEFINITIONS_URL` set to that environment's real User Profile Service address
+- [ ] If CSV export is needed: the User Profile Service roles grant `reference-data.export` to the intended roles only; `ports` is published before `vessels`
 - [ ] `AWS_ENDPOINT_URL` / `S3_FORCE_PATH_STYLE` are **unset** (no Floci-style overrides)
 - [ ] No `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` set anywhere in that environment's config
 - [ ] `LOG_LEVEL` appropriate for the environment (`info` for `prod`)
@@ -203,3 +205,42 @@ Before deploying to a new environment for the first time:
       [atomic collection replacement](./api-reference.md#atomic-collection-replacement) call (the
       committed `resources/reference-data/seed` files are for local development only — never
       assume they exist in a deployed bucket)
+
+## 11. Admin UI support rollout and rollback
+
+This covers the Web Administration Portal capabilities (RD-1 to RD-5): enriched vessels, the single
+vessel representation, admin vessel queries, the authorised CSV export and workforce-tenant
+authentication. RD-6 (admin ports/vessels editing) is **not** part of this release.
+
+**External prerequisites (owned by the platform and User Profile teams, not this repository).**
+Staff access and CSV export cannot be used until these exist; nothing here has been confirmed:
+
+- the workforce-tenant audience, issuer and OIDC metadata URL for `ENTRA_STAFF_*`;
+- staff tokens carrying the identifier claim named by `ENTRA_USER_ID_CLAIM`, resolvable by the User Profile Service;
+- an audience arrangement for staff tokens forwarded by the Catch Recording Service;
+- User Profile Service roles granting `reference-data.read` to every staff role and
+  `reference-data.export` to export roles only (the service resolves capabilities exclusively from these roles);
+- the completed [security review](security/workforce-tenant-authentication-review.md) sign-off
+  (security reviewer and product owner) before any environment enables staff access.
+
+**Rollout order.**
+
+1. Deploy the new image with `ENTRA_STAFF_*` unset. Customer authentication is unaffected
+   (the old `ENTRA_ISSUER`/`ENTRA_AUDIENCE`/`ENTRA_OIDC_METADATA_URL` names still work as a
+   deprecated fallback; `ENTRA_USER_*` wins if both are set).
+2. Publish **ports first, then vessels** (every vessel needs `administration`, and any `adminPort`
+   needs the ports dataset loaded; otherwise the vessels upload fails with a retryable
+   `503 reference_data_unavailable` and nothing is persisted). Use `validateOnly` first. Locally,
+   run `npm run floci:reset` then `npm run reference-data:bootstrap`, which already uses this order.
+3. Tell vessel consumers about the merged representation (see
+   [api-reference](api-reference.md#vessel-response-representation)); `?view=mobile` on vessels
+   now returns the full record.
+4. Only after the prerequisites and sign-off above, set all three `ENTRA_STAFF_*` values together.
+   A partial set, or a staff issuer equal to the user issuer, fails startup.
+
+**Rollback.** Redeploy the previous image tag (§9). To switch off staff access alone, unset all
+three `ENTRA_STAFF_*` values; staff tokens are then rejected with `401`. Roll back the application
+before the data: the extra vessel fields are additive, and a previous image that does not know
+`administration`/`adminPort` rejects a vessels collection containing them, so re-publish the prior
+vessels version (a new, unused version identifier, since versions are immutable) if you roll the
+image back past this release.

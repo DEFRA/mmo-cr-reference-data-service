@@ -916,6 +916,61 @@ describe.skipIf(!floccyAvailable)(
       expect(JSON.stringify(capturedLogs)).not.toContain(STAFF_EXPORT_TOKEN)
     })
 
+    test('authorisation matrix: user read, staff without capability, staff with read and staff with export', async () => {
+      const base = '/api/v1/reference-data'
+      const readRoutes = [
+        `${base}/manifest`,
+        `${base}/vessels`,
+        `${base}/gears`,
+        `${base}/ports`,
+        `${base}/species`,
+        `${base}/map/land`,
+        `${base}/map/statistical-areas`,
+        `${base}/map/ports`
+      ]
+      const actors = [
+        { token: READ_TOKEN, readStatus: 200, exportStatus: 403 },
+        {
+          token: STAFF_NO_PERMISSION_TOKEN,
+          readStatus: 403,
+          exportStatus: 403
+        },
+        { token: STAFF_READ_TOKEN, readStatus: 200, exportStatus: 403 },
+        { token: STAFF_EXPORT_TOKEN, readStatus: 200, exportStatus: 200 }
+      ]
+
+      for (const { token, readStatus, exportStatus } of actors) {
+        for (const url of readRoutes) {
+          const response = await server.inject({
+            method: 'GET',
+            url,
+            headers: { authorization: `Bearer ${token}` }
+          })
+          expect(response.statusCode, url).toBe(readStatus)
+        }
+        const exported = await server.inject({
+          method: 'GET',
+          url: `${base}/vessels?format=csv`,
+          headers: { authorization: `Bearer ${token}` }
+        })
+        expect(exported.statusCode, 'vessels?format=csv').toBe(exportStatus)
+      }
+
+      // A read-only user and a staff principal holding only read/export cannot upload.
+      for (const token of [READ_TOKEN, STAFF_READ_TOKEN, STAFF_EXPORT_TOKEN]) {
+        const upload = await server.inject({
+          method: 'PUT',
+          url: `${base}/ports?validateOnly=true`,
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'multipart/form-data; boundary=x'
+          },
+          payload: '--x--'
+        })
+        expect(upload.statusCode).toBe(403)
+      }
+    })
+
     test('security and logging smoke checks', async () => {
       const noAuth = await server.inject({
         method: 'GET',

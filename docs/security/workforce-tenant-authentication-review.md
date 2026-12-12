@@ -8,24 +8,24 @@ Until then staff access stays disabled (all three `ENTRA_STAFF_*` values unset).
 
 ## Status
 
-| Item                    | Value                                                 |
-| ----------------------- | ----------------------------------------------------- |
-| Review status           | Not started — checklist created before implementation |
-| Implementation evidence | Pending (Step 03 of the Admin UI support plan)        |
-| Environments enabled    | None                                                  |
+| Item                    | Value                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| Review status           | Implementation evidence recorded; **sign-off pending**                       |
+| Implementation evidence | Automated tests listed below (all pass in `npm test` and `npm run test:e2e`) |
+| Environments enabled    | None                                                                         |
 
 ## Checklist
 
-| #   | Check            | Pass criterion                                                                                                                                                                 | Evidence (test / file) | Result  |
-| --- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ------- |
-| 1   | Issuer selection | Tenant picked by exact `iss` match before key selection; unknown issuer → 401; a test proves a staff-tenant token cannot be validated with customer-tenant keys and vice versa | Pending                | Not Run |
-| 2   | Claims           | Signature, algorithm allow-list, issuer, audience, expiry and not-before enforced for every tenant                                                                             | Pending                | Not Run |
-| 3   | `kind`           | Derived only from the configured tenant; no token claim can elevate a user to staff                                                                                            | Pending                | Not Run |
-| 4   | Capabilities     | Staff capabilities only from the User Profile Service lookup; unknown or absent roles → no capabilities → 403                                                                  | Pending                | Not Run |
-| 5   | Configuration    | Partial staff set or shared issuer fails startup; no wildcard issuers or audiences; no secret in source or in the committed `.env` examples                                    | Pending                | Not Run |
-| 6   | Logging          | Tokens and claims never logged; failures log only the safe outcome category and correlation id                                                                                 | Pending                | Not Run |
-| 7   | Forwarded tokens | A token forwarded by another service is validated exactly like a direct call; never decoded for trust, logged, cached or stored                                                | Pending                | Not Run |
-| 8   | Tests            | Authorisation matrix, cross-tenant replay, expired token, wrong audience, not-yet-valid token, unknown issuer, staff set disabled                                              | Pending                | Not Run |
+| #   | Check            | Pass criterion                                                                                                                                                                 | Evidence (test / file)                                                                                                                                                                                     | Result |
+| --- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 1   | Issuer selection | Tenant picked by exact `iss` match before key selection; unknown issuer → 401; a test proves a staff-tenant token cannot be validated with customer-tenant keys and vice versa | `tenant-token-authenticator.test.js` (cross-tenant and unknown-issuer negatives, exact-match issuer); `reference-data-service.e2e.test.js` (staff wrong audience → 401)                                    | Passed |
+| 2   | Claims           | Signature, algorithm allow-list, issuer, audience, expiry and not-before enforced for every tenant                                                                             | `tenant-token-authenticator.test.js` (expired, not-yet-valid, wrong audience, wrong key, disallowed algorithm); `entra-token-authenticator.test.js`                                                        | Passed |
+| 3   | `kind`           | Derived only from the configured tenant; no token claim can elevate a user to staff                                                                                            | `tenant-token-authenticator.test.js` ("never takes the caller kind from a token claim"); `read-access.test.js`                                                                                             | Passed |
+| 4   | Capabilities     | Staff capabilities only from the User Profile Service lookup; unknown or absent roles → no capabilities → 403                                                                  | `role-authorization-service.test.js`; `read-access.test.js`, `export-access.test.js` (staff without role → 403); e2e staff matrix                                                                          | Passed |
+| 5   | Configuration    | Partial staff set or shared issuer fails startup; no wildcard issuers or audiences; no secret in source or in the committed `.env` examples                                    | `config.test.js` (workforce tenant: partial set, shared issuer, invalid URL fail startup); issuers are compared exactly (no wildcards); `.env.sample` carries empty staff values and no secrets            | Passed |
+| 6   | Logging          | Tokens and claims never logged; failures log only the safe outcome category and correlation id                                                                                 | `tenant-token-authenticator.test.js` ("never reports the token or its claims"); e2e asserts captured logs contain no staff token                                                                           | Passed |
+| 7   | Forwarded tokens | A token forwarded by another service is validated exactly like a direct call; never decoded for trust, logged, cached or stored                                                | Forwarded tokens take the same validation path as direct ones (`tenant-token-authenticator.test.js`, e2e wrong-audience case); the service never caches or stores tokens (logs asserted token-free in e2e) | Passed |
+| 8   | Tests            | Authorisation matrix, cross-tenant replay, expired token, wrong audience, not-yet-valid token, unknown issuer, staff set disabled                                              | `tenant-token-authenticator.test.js`, `read-access.test.js`, `export-access.test.js`, e2e staff/export matrix, `validation/index.test.js` (staff disabled)                                                 | Passed |
 
 Result values: `Passed`, `Failed`, `Skipped`, `Blocked`, `Not Run`.
 

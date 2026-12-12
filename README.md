@@ -923,6 +923,14 @@ test:floci`) and the end-to-end suite (`npm run test:e2e`) are deliberately **mi
   [Map statistical areas](./docs/api-reference.md#map-statistical-areas) API reference section for
   the full rationale and contract. The persistence manifest's `crs` projection still reports
   `EPSG:4326` for this dataset (a known, deferred inconsistency — see the ADR's Negative/Trade-offs).
+- **Admin UI support is partly deferred.** RD-6 (editing admin ports and vessels through the
+  service) is not implemented. Workforce (staff) access and CSV export need external platform
+  prerequisites (staff tenant values, User Profile roles granting `reference-data.export`) and the
+  [security review sign-off](./docs/security/workforce-tenant-authentication-review.md), which is
+  **pending**; staff access stays disabled until then. The CSV `RSS` column is
+  `identifiers.registrationNumber` pending data-owner confirmation (assumption A-01). See
+  [docs/deploying-to-cdp.md](./docs/deploying-to-cdp.md#11-admin-ui-support-rollout-and-rollback)
+  for rollout and rollback.
 - **No production AWS infrastructure, monitoring/alerting, or audit-retention policy** is defined
   by this repository — those are deployment-environment concerns outside a single service's scope.
 

@@ -297,7 +297,9 @@ filename="vessels-<YYYY-MM-DD>.csv"` (UTC date) and `Cache-Control: no-store`. I
 `ETag` and `If-None-Match` is not honoured. Lines end in CRLF, cells containing a comma, quote or
 line break are quoted per RFC 4180, and any cell starting with `=`, `+`, `-`, `@`, tab or carriage
 return is prefixed with `'` so spreadsheet software never evaluates it as a formula. Rows are
-streamed, so the download starts immediately and memory does not grow with the collection size.
+streamed with backpressure, so the download starts immediately and the CSV is never built as one
+in-memory string (the service's active vessel collection is itself held in memory, as for every
+read).
 
 A completed export is audited (`reference-data.vessels-export`) with the actor id, the row count and
 the names of the filters used (plus the `administration`, `status` and `sort` values); filter text,
@@ -317,7 +319,18 @@ and never persisted:
 | `displayName`    | `namePln` when non-blank, else `name` + ` ` + `pln`, else `name`                                |
 | `adminPort.name` | Name of the port with that `code` in the active `ports` dataset; `null` if it is not resolvable |
 
-`adminPort` is `null` when the vessel has none. The previous vessel `mobile` projection no longer
+`adminPort` is `null` when the vessel has none.
+
+**Consumer impact (merged representation).** Every vessel read (collection and item) now returns
+this one representation: the former canonical fields plus `pln`, `cfr`, `displayName` and
+`adminPort { code, name }`. Existing canonical fields are unchanged, so consumers that ignore
+unknown fields keep working. A consumer that sent `?view=mobile` for vessels used to receive the
+small mobile projection and now receives the full record; `view` is accepted and ignored (never
+`400`), and `VesselMobileItem` is removed from the OpenAPI document. ETags change for vessel
+responses on first read after deployment. Gears, ports and species keep their canonical/mobile
+views.
+
+The previous vessel `mobile` projection no longer
 exists: `?view=mobile` now returns this full record (the mobile view was not in use). ETags keep
 their existing mechanism (deterministic per collection revision and parsed request).
 

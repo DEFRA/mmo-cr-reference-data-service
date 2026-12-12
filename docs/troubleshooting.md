@@ -136,6 +136,35 @@ Locally, no real Entra tenant or User Profile Service exists — see the provisi
 documented in [README § Security](../README.md#security) and use a local stub (as the
 `test:e2e` suite does) when exercising authenticated routes.
 
+## Vessel CSV export fails or is denied
+
+- `403 forbidden` — the actor's User Profile Service roles do not grant `reference-data.export`
+  (`reference-data.read` or `reference-data.upload` alone is never enough). Staff tokens are
+  authorised exactly like user tokens, by role only.
+- `401 unauthorized` for a staff token — staff access is disabled (`ENTRA_STAFF_*` unset) or the
+  token's issuer/audience does not match the configured workforce tenant.
+- `400 invalid_request` naming `format` — only `format=csv` is supported, and it must not repeat.
+- `503 reference_data_unavailable` — the vessels dataset is not loaded yet (see
+  [Startup hydration failure](#startup-hydration-failure)).
+- A cell in the file starts with `'` — expected: values beginning with `=`, `+`, `-`, `@`, tab or
+  carriage return are prefixed so spreadsheets do not evaluate them as formulas.
+
+A completed export is audited as `reference-data.vessels-export` (actor id, row count and filter
+names only). A download aborted part-way is not audited as a completed export.
+
+## Vessels upload rejected (`unknown_port_code`, `reference_data_unavailable`)
+
+- `422 business_validation_failed` with issue `unknown_port_code` at `items[n].adminPort.code` —
+  the vessel references a port code that is not in the active `ports` dataset (inactive ports still
+  resolve). Fix the vessels file or publish the missing port first.
+- `503 reference_data_unavailable` on a vessels upload — the `ports` dataset is not loaded. Publish
+  or hydrate `ports` first, then retry (nothing was persisted; the active vessels collection is unchanged).
+- A vessel's `adminPort.name` is `null` in a read response — the port code is not in the active
+  `ports` dataset; the read still succeeds.
+- A local bucket that predates the vessel `administration`/`adminPort` seed returns
+  `409 collection_version_exists` on bootstrap: run `npm run floci:reset`, then
+  `npm run reference-data:bootstrap`.
+
 ## Port conflict
 
 **Symptom**: `npm run dev` fails to bind port `3001`.
