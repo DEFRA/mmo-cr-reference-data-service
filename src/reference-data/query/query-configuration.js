@@ -148,6 +148,10 @@ function assertOptionalFunctions({
  * @param {(record:object, context:object)=>object} [input.recordProjector] single
  *   projection applied to every record regardless of `view` (e.g. vessels, RD-2); takes
  *   precedence over `mobileProjector`.
+ * @param {string[]} [input.inactiveOverrideFilters] custom-filter params that, when supplied,
+ *   replace the default exclusion of inactive records (e.g. vessels `status`).
+ * @param {boolean} [input.reportUnresolvedIds] when true, a request supplying `ids` also
+ *   reports the valid-format ids that are not in the dataset (`unresolvedIds`).
  * @param {boolean} [input.ignoreView] when true, any `view` value is accepted and has no
  *   effect on content (no `400` for an unsupported view).
  * @param {string[]} [input.relatedDatasets] other datasets whose active snapshots are
@@ -176,6 +180,8 @@ export function createQueryConfiguration({
   mobileProjector = null,
   recordProjector = null,
   ignoreView = false,
+  inactiveOverrideFilters = [],
+  reportUnresolvedIds = false,
   relatedDatasets = [],
   pagination = {},
   prepareRecords = null,
@@ -220,6 +226,8 @@ export function createQueryConfiguration({
     mobileProjector,
     recordProjector,
     ignoreView,
+    inactiveOverrideFilters: Object.freeze([...inactiveOverrideFilters]),
+    reportUnresolvedIds,
     relatedDatasets: Object.freeze([...relatedDatasets]),
     pagination: Object.freeze({
       defaultLimit: pagination.defaultLimit ?? DEFAULT_PAGINATION_LIMIT,

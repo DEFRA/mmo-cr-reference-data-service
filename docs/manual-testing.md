@@ -196,6 +196,16 @@ curl -s "$BASE_URL/api/v1/reference-data/vessels?sort=-lengthOverallMetres" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/vessels?offset=0&limit=1" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
+
+# Admin UI filters and sorts (repeatable administration/status; AND across parameters)
+curl -s "$BASE_URL/api/v1/reference-data/vessels?administration=Wales&administration=Scotland&status=active&sort=-pln&limit=10" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq
+curl -s "$BASE_URL/api/v1/reference-data/vessels?status=inactive&adminPort=plym&limit=10" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq
+
+# Resolve ids; unknown valid GUIDs are listed in "unresolvedIds"
+curl -s "$BASE_URL/api/v1/reference-data/vessels?ids=$VESSEL_ID,99999999-9999-4999-8999-999999999999" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq '{total, unresolvedIds}'
 ```
 
 ## 6. Gears
@@ -422,12 +432,16 @@ curl -s "$BASE_URL/api/v1/reference-data/vessels/00000000-0000-4000-8000-0000000
 # 404 — unknown route
 curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/not-a-route"
 
+# 400 — invalid administration
+curl -s "$BASE_URL/api/v1/reference-data/vessels?administration=Jersey" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq
+
 # 400 — unknown query parameter
 curl -s "$BASE_URL/api/v1/reference-data/vessels?notAParam=1" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# 400 — unsupported view
-curl -s "$BASE_URL/api/v1/reference-data/vessels?view=bogus" \
+# 400 — unsupported view (gears; vessels ignore `view`)
+curl -s "$BASE_URL/api/v1/reference-data/gears?view=bogus" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
 # 400 — unsupported dataset path value on the write route (error.code is

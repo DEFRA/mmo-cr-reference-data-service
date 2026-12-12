@@ -232,17 +232,37 @@ GET /api/v1/reference-data/vessels
 GET /api/v1/reference-data/vessels/{id}
 ```
 
-| Query parameter                                            | Behaviour                                                              |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `query`                                                    | Free-text search across name, `namePln`, and every business identifier |
-| `cfr`, `uvi`, `ircs`, `externalMark`, `registrationNumber` | Exact match, case-insensitive                                          |
-| `mmsi`                                                     | Exact match, case-sensitive                                            |
-| `ids`                                                      | Comma-separated list of GUIDs (max 50), deduplicated                   |
-| `includeInactive`                                          | `true`/`false` (default `false`); "active" means `status === "active"` |
-| `sort`                                                     | One of `name`, `namePln`, `cfr`, `externalMark`, `registrationNumber`, |
-| `lengthOverallMetres`; prefix with `-` for descending      |
-| `offset`, `limit`                                          | Pagination (default limit 50, max 500)                                 |
-| `view`                                                     | Accepted and **ignored** (any value, never `400`)                      |
+| Query parameter                                            | Behaviour                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`                                                    | Free-text search across name, `namePln`, and every business identifier (case-insensitive contains; punctuation and whitespace are not ignored)                                                                                               |
+| `name`                                                     | Case-insensitive contains match on `name`                                                                                                                                                                                                    |
+| `pln`                                                      | Case-insensitive exact match on the resolved PLN (`externalMark`, else `registrationNumber`)                                                                                                                                                 |
+| `adminPort`                                                | Case-insensitive contains match on the admin port **name or code**                                                                                                                                                                           |
+| `administration`                                           | Repeatable (`?administration=Wales&administration=Scotland`); OR within the parameter. One of `England`, `Wales`, `Scotland`, `Northern Ireland`, `Isle of Man` (exact case)                                                                 |
+| `status`                                                   | Repeatable `active` \| `inactive`; OR within the parameter. `active` is `status === "active"`, `inactive` is any other status. Overrides the default exclusion of inactive vessels                                                           |
+| `cfr`, `uvi`, `ircs`, `externalMark`, `registrationNumber` | Exact match, case-insensitive                                                                                                                                                                                                                |
+| `mmsi`                                                     | Exact match, case-sensitive                                                                                                                                                                                                                  |
+| `ids`                                                      | Comma-separated list of GUIDs (max 50), deduplicated. The response also carries `unresolvedIds`                                                                                                                                              |
+| `includeInactive`                                          | `true`/`false` (default `false`); "active" means `status === "active"`. Ignored when `status` is supplied                                                                                                                                    |
+| `sort`                                                     | One of `name` (default), `namePln`, `cfr`, `externalMark`, `registrationNumber`, `lengthOverallMetres`, `pln`, `administration`, `adminPort` (by resolved port name), `status`; prefix with `-` for descending. Ties break on `id` ascending |
+| `offset`, `limit`                                          | Pagination (default limit 50, max 500). `total` is the number of matches before pagination                                                                                                                                                   |
+| `view`                                                     | Accepted and **ignored** (any value, never `400`)                                                                                                                                                                                            |
+
+Different parameters combine with AND; repeated values of one parameter combine with OR. Text
+filter values (`query`, `name`, `pln`, `adminPort`) are trimmed, must be non-empty and are limited
+to 200 characters; there is no regular-expression input. A request with no parameter other than
+`view` still returns the whole collection unpaginated (no `offset`/`limit` in the response), so
+clients should always send `limit`. An invalid value returns `400 invalid_request` with a message
+naming the parameter (for example `administration contains unsupported value(s); ...`).
+
+`unresolvedIds` (present only when `ids` is supplied) lists, in request order, the valid-format
+ids that are not in the vessels dataset at all; unknown ids never fail the request. A vessel that
+exists but is inactive (and so is excluded by default) is **not** reported as unresolved.
+
+```http
+GET /api/v1/reference-data/vessels?administration=Wales&administration=Scotland&status=active&sort=-pln&limit=10
+GET /api/v1/reference-data/vessels?ids=<guid>,<guid>
+```
 
 Unknown query parameters return `400 invalid_request`. Unknown `{id}` returns
 `404 reference_item_not_found`.

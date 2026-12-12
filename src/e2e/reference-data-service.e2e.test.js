@@ -478,6 +478,25 @@ describe.skipIf(!floccyAvailable)(
         displayName: 'ACHILLES PH1234'
       })
 
+      const filtered = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/vessels?administration=England&administration=Wales&status=active&adminPort=plym&sort=-pln&limit=10',
+        headers: authHeaders
+      })
+      expect(filtered.statusCode).toBe(200)
+      expect(filtered.result.items.map((item) => item.pln)).toContain('PH1234')
+      expect(filtered.result.limit).toBe(10)
+      expect(filtered.result.total).toBeGreaterThanOrEqual(1)
+
+      const unresolved = await server.inject({
+        method: 'GET',
+        url: `/api/v1/reference-data/vessels?ids=${vessels.result.items[0].id},99999999-9999-4999-8999-999999999999`,
+        headers: authHeaders
+      })
+      expect(unresolved.result.unresolvedIds).toEqual([
+        '99999999-9999-4999-8999-999999999999'
+      ])
+
       const gears = await server.inject({
         method: 'GET',
         url: '/api/v1/reference-data/gears?view=mobile&vesselLengthMetres=8.5',

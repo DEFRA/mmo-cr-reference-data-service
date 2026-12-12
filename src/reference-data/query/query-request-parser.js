@@ -9,7 +9,7 @@ const MAX_TEXT_LENGTH = 200
 const MAX_IDS = 50
 const MAX_FILTER_VALUE_LENGTH = 200
 
-function raiseInvalid(message) {
+export function raiseInvalid(message) {
   const error = new Error(message)
   error.code = SERVICE_ERROR_CODES.INVALID_REQUEST
   error.retryable = false

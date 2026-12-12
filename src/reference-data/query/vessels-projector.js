@@ -2,7 +2,7 @@
 // projection). Pure, response-time only: derived fields are never persisted and the
 // canonical vessel is never mutated.
 
-function resolvePln(vessel) {
+export function resolvePln(vessel) {
   return (
     vessel.identifiers?.externalMark ??
     vessel.identifiers?.registrationNumber ??

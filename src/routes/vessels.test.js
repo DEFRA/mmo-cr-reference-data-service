@@ -169,4 +169,41 @@ describe('#vesselsRoute', () => {
     })
     expect(response.statusCode).toBe(401)
   })
+
+  test('filters with repeated administration and status parameters', async () => {
+    server = await buildTestServer()
+    const response = await injectAuthenticatedGet(
+      server,
+      `${COLLECTION_PATH}?administration=England&administration=Wales&status=active&name=ach&adminPort=plym&limit=10`
+    )
+    const body = JSON.parse(response.payload)
+    expect(response.statusCode).toBe(200)
+    expect(body.total).toBe(1)
+    expect(body.limit).toBe(10)
+    expect(body).not.toHaveProperty('unresolvedIds')
+  })
+
+  test('returns unresolvedIds when ids is supplied', async () => {
+    server = await buildTestServer()
+    const unknown = '99999999-9999-4999-8999-999999999999'
+    const response = await injectAuthenticatedGet(
+      server,
+      `${COLLECTION_PATH}?ids=${VESSEL_ID},${unknown}`
+    )
+    const body = JSON.parse(response.payload)
+    expect(body.items).toHaveLength(1)
+    expect(body.unresolvedIds).toEqual([unknown])
+  })
+
+  test('rejects an invalid administration with the invalid_request envelope', async () => {
+    server = await buildTestServer()
+    const response = await injectAuthenticatedGet(
+      server,
+      `${COLLECTION_PATH}?administration=Jersey`
+    )
+    expect(response.statusCode).toBe(400)
+    const { error } = JSON.parse(response.payload)
+    expect(error.code).toBe('invalid_request')
+    expect(error.message).toMatch(/administration/)
+  })
 })

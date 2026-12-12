@@ -6,6 +6,11 @@ import {
   buildVesselProjectionContext,
   projectVessel
 } from './vessels-projector.js'
+import {
+  VESSEL_ADMIN_CUSTOM_FILTERS,
+  VESSEL_ADMIN_SORT_FIELDS,
+  prepareVesselRecords
+} from './vessels-admin-filters.js'
 
 const IDENTIFIER_FILTERS = [
   { param: 'cfr', field: 'cfr', caseInsensitive: true },
@@ -29,6 +34,7 @@ export const vesselsQueryConfiguration = createQueryConfiguration({
     caseInsensitive: filter.caseInsensitive,
     getValue: (vessel) => vessel.identifiers?.[filter.field]
   })),
+  customFilters: VESSEL_ADMIN_CUSTOM_FILTERS,
   textSearchFields: [
     (vessel) => vessel.name,
     (vessel) => vessel.namePln,
@@ -45,7 +51,8 @@ export const vesselsQueryConfiguration = createQueryConfiguration({
     cfr: (vessel) => vessel.identifiers?.cfr,
     externalMark: (vessel) => vessel.identifiers?.externalMark,
     registrationNumber: (vessel) => vessel.identifiers?.registrationNumber,
-    lengthOverallMetres: (vessel) => vessel.lengthOverallMetres
+    lengthOverallMetres: (vessel) => vessel.lengthOverallMetres,
+    ...VESSEL_ADMIN_SORT_FIELDS
   },
   defaultSort: [{ field: 'name', direction: 'asc' }],
   // "status" is a free-form string (Step 04); only the literal "active" is treated
@@ -54,6 +61,9 @@ export const vesselsQueryConfiguration = createQueryConfiguration({
   // One representation for every `view` value (RD-2); no mobile projector.
   ignoreView: true,
   relatedDatasets: [DATASETS.PORTS],
+  prepareRecords: prepareVesselRecords,
+  inactiveOverrideFilters: ['status'],
+  reportUnresolvedIds: true,
   buildContext: (_collection, related) =>
     buildVesselProjectionContext(related[DATASETS.PORTS]),
   recordProjector: projectVessel

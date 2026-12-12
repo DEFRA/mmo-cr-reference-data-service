@@ -215,6 +215,40 @@ paths:
       parameters:
         - $ref: '#/components/parameters/VesselViewParam'
         - $ref: '#/components/parameters/QueryParam'
+        - name: name
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: Case-insensitive contains match on `name`.
+        - name: pln
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: >-
+            Case-insensitive exact match on the resolved PLN (`identifiers.externalMark`,
+            else `identifiers.registrationNumber`).
+        - name: adminPort
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: Case-insensitive contains match on the admin port name or code.
+        - name: administration
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [England, Wales, Scotland, Northern Ireland, Isle of Man]
+          description: Repeatable; OR within the parameter, AND with other parameters.
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { type: string, enum: [active, inactive] }
+          description: >-
+            Repeatable; OR within the parameter. `inactive` matches any status other than
+            `active`. When supplied it replaces the default exclusion of inactive vessels.
         - name: cfr
           in: query
           schema: { type: string }
@@ -260,6 +294,14 @@ paths:
               - -registrationNumber
               - lengthOverallMetres
               - -lengthOverallMetres
+              - pln
+              - -pln
+              - administration
+              - -administration
+              - adminPort
+              - -adminPort
+              - status
+              - -status
         - $ref: '#/components/parameters/OffsetParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/IfNoneMatchHeader'
@@ -1130,6 +1172,11 @@ components:
           properties:
             dataset: { type: string, const: vessels }
             view: { type: string }
+            unresolvedIds:
+              type: array
+              description: >-
+                Present only when `ids` is supplied: valid-format ids not in the dataset.
+              items: { type: string, format: uuid }
             total: { type: integer, minimum: 0 }
             offset: { type: integer, minimum: 0 }
             limit: { type: integer, minimum: 1 }

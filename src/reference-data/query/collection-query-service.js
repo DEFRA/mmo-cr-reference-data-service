@@ -70,6 +70,15 @@ function loadRelatedCollections(store, config) {
   )
 }
 
+// Valid-format requested ids that are not in the dataset at all (inactive records
+// are present, just filtered out), in request order.
+function findUnresolvedIds(parsedRequest, rawByGuid, config) {
+  if (!config.reportUnresolvedIds || !parsedRequest.ids) {
+    return undefined
+  }
+  return parsedRequest.ids.filter((id) => !rawByGuid.has(id))
+}
+
 function buildRawRecordLookup(rawRecords, config) {
   return new Map(rawRecords.map((record) => [config.getGuid(record), record]))
 }
@@ -169,6 +178,7 @@ function queryCollection(
     offset: result.offset,
     limit: result.limit,
     isFullCollectionRequest: result.isFullCollectionRequest,
+    unresolvedIds: findUnresolvedIds(parsedRequest, rawByGuid, config),
     items: result.items.map((record) =>
       projectRecord(
         rawByGuid.get(config.getGuid(record)),
