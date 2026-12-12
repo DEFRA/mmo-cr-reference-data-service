@@ -42,7 +42,7 @@ function parseEnumValues(param, raw, allowed) {
       `${param} contains unsupported value(s); allowed: ${allowed.join(', ')}`
     )
   }
-  return [...new Set(values)].sort()
+  return [...new Set(values)].sort((a, b) => a.localeCompare(b))
 }
 
 function includesIgnoringCase(value, needle) {
