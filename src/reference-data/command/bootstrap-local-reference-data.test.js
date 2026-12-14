@@ -5,7 +5,7 @@ import {
   SEED_MANIFEST_ID,
   SEED_TIMESTAMP
 } from './bootstrap-local-reference-data.js'
-import { SEED_DATASET_ORDER } from './seed-loader.js'
+import { SEED_DATASET_ORDER, SEED_PROCESSING_ORDER } from './seed-loader.js'
 import { createInMemoryDataStore } from '#/reference-data/in-memory-store/index.js'
 
 function createFakePersistence(
@@ -125,7 +125,7 @@ describe('#bootstrapLocalReferenceData', () => {
     })
 
     expect(summary.status).toBe('completed')
-    expect(summary.createdDatasets).toEqual(SEED_DATASET_ORDER)
+    expect(summary.createdDatasets).toEqual(SEED_PROCESSING_ORDER)
     expect(summary.unchangedDatasets).toEqual([])
     expect(summary.replacedDatasets).toEqual([])
     expect(summary.failedDatasets).toEqual([])
@@ -188,7 +188,7 @@ describe('#bootstrapLocalReferenceData', () => {
 
     expect(second.status).toBe('completed')
     expect(second.createdDatasets).toEqual([])
-    expect(second.unchangedDatasets).toEqual(SEED_DATASET_ORDER)
+    expect(second.unchangedDatasets).toEqual(SEED_PROCESSING_ORDER)
     expect(second.replacedDatasets).toEqual([])
     expect(second.failedDatasets).toEqual([])
     expect(second.manifestVersion).toBe(first.manifestVersion)
@@ -260,7 +260,7 @@ describe('#bootstrapLocalReferenceData', () => {
     })
 
     expect(summary.status).toBe('failed')
-    expect(summary.failedDatasets[0].dataset).toBe(SEED_DATASET_ORDER[0])
+    expect(summary.failedDatasets[0].dataset).toBe(SEED_PROCESSING_ORDER[0])
     expect(store.getManifest()).toBeNull()
   })
 
@@ -279,7 +279,7 @@ describe('#bootstrapLocalReferenceData', () => {
 
     expect(summary.status).toBe('failed')
     expect(summary.failedDatasets[0]).toMatchObject({
-      dataset: SEED_DATASET_ORDER[0],
+      dataset: SEED_PROCESSING_ORDER[0],
       code: 'schema_or_business_validation_failed'
     })
     expect(store.getManifest()).toBeNull()

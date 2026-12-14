@@ -24,6 +24,51 @@ function collectionOf(items) {
   return { items }
 }
 
+describe('#validateVesselsCollection adminPort reference', () => {
+  const referenceContext = { activePortCodes: new Set(['GBPLY', 'GBINACT']) }
+  const withPort = (code) => collectionOf([baseVessel({ adminPort: { code } })])
+
+  test('accepts a known port code, including an inactive port', () => {
+    for (const code of ['GBPLY', 'GBINACT']) {
+      expect(
+        validateVesselsCollection(withPort(code), { referenceContext })
+      ).toEqual({ valid: true, errors: [], warnings: [] })
+    }
+  })
+
+  test('rejects an unknown port code with the item path', () => {
+    const result = validateVesselsCollection(withPort('NOPE'), {
+      referenceContext
+    })
+
+    expect(result.valid).toBe(false)
+    expect(result.errors).toEqual([
+      expect.objectContaining({
+        code: 'unknown_port_code',
+        path: 'items[0].adminPort.code',
+        itemIndex: 0
+      })
+    ])
+  })
+
+  test('accepts a null or absent adminPort without needing a context', () => {
+    const result = validateVesselsCollection(
+      collectionOf([baseVessel({ adminPort: null }), baseVessel()]),
+      { referenceContext }
+    )
+
+    expect(result.errors.map((e) => e.code)).not.toContain('unknown_port_code')
+  })
+
+  test('skips the port check when no reference context is supplied', () => {
+    expect(validateVesselsCollection(withPort('NOPE'))).toEqual({
+      valid: true,
+      errors: [],
+      warnings: []
+    })
+  })
+})
+
 describe('#validateVesselsCollection', () => {
   test('accepts a vessel with a supported natural identifier', () => {
     const result = validateVesselsCollection(collectionOf([baseVessel()]))

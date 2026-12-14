@@ -17,6 +17,8 @@ function vessel(overrides = {}) {
       externalMark: 'PH1234',
       registrationNumber: 'PH1234'
     },
+    administration: 'England',
+    adminPort: { code: 'GBPLY' },
     typeCode: 'FISHING',
     registrationCountryCode: 'GBR',
     lengthOverallMetres: 8.74,
@@ -27,8 +29,15 @@ function vessel(overrides = {}) {
   }
 }
 
-function createService(vessels) {
+function createService(vessels, ports = [{ code: 'GBPLY', name: 'Plymouth' }]) {
   const store = createInMemoryDataStore()
+  if (ports) {
+    store.setCollection(
+      'ports',
+      { items: ports },
+      { collectionId: 'p1', schemaVersion: '1.0', version: 'pv1' }
+    )
+  }
   store.setCollection(
     'vessels',
     { items: vessels },
@@ -95,12 +104,86 @@ describe('#vesselsQueryConfiguration', () => {
     expect(result.totalCount).toBe(1)
   })
 
-  test('mobile view uses the vessel projector', () => {
-    const service = createService([vessel()])
-    const result = service.queryCollection(vesselsQueryConfiguration, {
-      view: 'mobile'
+  describe('single representation (RD-2)', () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const expected = {
+      ...vessel(),
+      adminPort: { code: 'GBPLY', name: 'Plymouth' },
+      pln: 'PH1234',
+      cfr: 'GBR000A1234',
+      displayName: 'Achilles PH1234'
+    }
+
+    test('list and item return the same enriched record', () => {
+      const service = createService([vessel()])
+
+      expect(
+        service.queryCollection(vesselsQueryConfiguration, {}).items[0]
+      ).toEqual(expected)
+      expect(
+        service.getItemById(vesselsQueryConfiguration, id, {}).item
+      ).toEqual(expected)
     })
-    expect(result.items[0]).toHaveProperty('displayName')
+
+    test.each(['mobile', 'canonical', 'anything', ''])(
+      'view=%j returns the same items as no view',
+      (view) => {
+        const service = createService([vessel()])
+        const baseline = service.queryCollection(vesselsQueryConfiguration, {})
+        const result = service.queryCollection(vesselsQueryConfiguration, {
+          view
+        })
+        const item = service.getItemById(vesselsQueryConfiguration, id, {
+          view
+        })
+
+        expect(result.items).toEqual(baseline.items)
+        expect(item.item).toEqual(expected)
+        expect(result.view).toBe(view)
+      }
+    )
+
+    test('a repeated view parameter is ignored rather than rejected', () => {
+      const service = createService([vessel()])
+      const result = service.queryCollection(vesselsQueryConfiguration, {
+        view: ['mobile', 'x']
+      })
+
+      expect(result.view).toBe('canonical')
+      expect(result.items[0]).toEqual(expected)
+    })
+
+    test('resolves adminPort.name null when ports are unloaded or the code is gone', () => {
+      for (const ports of [null, [{ code: 'OTHER', name: 'Other' }]]) {
+        const service = createService([vessel()], ports)
+        expect(
+          service.queryCollection(vesselsQueryConfiguration, {}).items[0]
+            .adminPort
+        ).toEqual({ code: 'GBPLY', name: null })
+      }
+    })
+
+    test('does not alter the stored collection or leak helper fields', () => {
+      const service = createService([vessel()])
+      service.queryCollection(vesselsQueryConfiguration, {})
+      const again = service.queryCollection(vesselsQueryConfiguration, {})
+
+      expect(Object.keys(again.items[0]).sort()).toEqual(
+        Object.keys(expected).sort()
+      )
+    })
+
+    test('keeps the deterministic ETag mechanism', () => {
+      const service = createService([vessel()])
+      const first = service.queryCollection(vesselsQueryConfiguration, {})
+      const second = service.queryCollection(vesselsQueryConfiguration, {})
+      const filtered = service.queryCollection(vesselsQueryConfiguration, {
+        query: 'achil'
+      })
+
+      expect(first.etag).toBe(second.etag)
+      expect(filtered.etag).not.toBe(first.etag)
+    })
   })
 
   test('sorting by lengthOverallMetres', () => {

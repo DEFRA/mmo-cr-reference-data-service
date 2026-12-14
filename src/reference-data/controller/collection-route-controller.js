@@ -20,6 +20,9 @@ function buildCollectionBody(config, result) {
     ...(result.offset !== undefined
       ? { offset: result.offset, limit: result.limit }
       : {}),
+    ...(result.unresolvedIds === undefined
+      ? {}
+      : { unresolvedIds: result.unresolvedIds }),
     items: result.items
   }
 }

@@ -31,6 +31,8 @@ const TEST_RUN_PREFIX = `e2e-${randomUUID()}`
 
 const ENTRA_ISSUER = 'https://login.example.com/e2e-tenant-id/v2.0'
 const ENTRA_AUDIENCE = 'api://e2e-reference-data-service'
+const ENTRA_STAFF_ISSUER = 'https://staff.example.com/e2e-staff-tenant/v2.0'
+const ENTRA_STAFF_AUDIENCE = 'api://e2e-reference-data-service-staff'
 const ENTRA_IDENTIFIER_CLAIM = 'oid'
 const AUTHORIZATION_SERVICE_ID = 'reference-data-service'
 const DUMMY_AWS_SECRET = 'test'
@@ -41,11 +43,17 @@ const DUMMY_AWS_SECRET = 'test'
 const READER_OID = 'e2e-reader'
 const WRITER_OID = 'e2e-writer'
 const NO_ROLE_OID = 'e2e-none'
+const STAFF_READER_OID = 'e2e-staff-reader'
+const STAFF_NO_ROLE_OID = 'e2e-staff-none'
+const STAFF_EXPORTER_OID = 'e2e-staff-exporter'
 
 const ROLES_BY_OID = {
   [READER_OID]: ['PH1234--Observer'],
   [WRITER_OID]: ['PH1234--Observer', 'PH1234--DataAdmin'],
-  [NO_ROLE_OID]: []
+  [NO_ROLE_OID]: [],
+  [STAFF_READER_OID]: ['admin--Observer'],
+  [STAFF_NO_ROLE_OID]: [],
+  [STAFF_EXPORTER_OID]: ['admin--Exporter']
 }
 
 const ROLE_DEFINITIONS = [
@@ -53,6 +61,10 @@ const ROLE_DEFINITIONS = [
   {
     roleId: 'DataAdmin',
     capabilityIds: ['reference-data.read', 'reference-data.upload']
+  },
+  {
+    roleId: 'Exporter',
+    capabilityIds: ['reference-data.read', 'reference-data.export']
   }
 ]
 
@@ -63,6 +75,10 @@ const ROLE_DEFINITIONS = [
 let READ_TOKEN
 let WRITE_TOKEN
 let NO_PERMISSION_TOKEN
+let STAFF_READ_TOKEN
+let STAFF_NO_PERMISSION_TOKEN
+let STAFF_EXPORT_TOKEN
+let STAFF_TOKEN_WITH_USER_AUDIENCE
 // A plain opaque string, never a signed JWT — proves the real authenticator
 // rejects any non-Entra credential outright, with no legacy mock fallback.
 const LEGACY_MOCK_TOKEN = 'e2e-legacy-mock-token'
@@ -106,12 +122,17 @@ async function createSigningMaterial(kid = 'e2e-key-1') {
   return { privateKey, jwk }
 }
 
-async function signActorToken(privateKey, kid, oid) {
+async function signActorToken(
+  privateKey,
+  kid,
+  oid,
+  { issuer = ENTRA_ISSUER, audience = ENTRA_AUDIENCE } = {}
+) {
   return new SignJWT({ [ENTRA_IDENTIFIER_CLAIM]: oid })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setIssuedAt()
-    .setIssuer(ENTRA_ISSUER)
-    .setAudience(ENTRA_AUDIENCE)
+    .setIssuer(issuer)
+    .setAudience(audience)
     .setExpirationTime('1h')
     .sign(privateKey)
 }
@@ -270,6 +291,34 @@ describe.skipIf(!floccyAvailable)(
         jwk.kid,
         NO_ROLE_OID
       )
+      const staffClaims = {
+        issuer: ENTRA_STAFF_ISSUER,
+        audience: ENTRA_STAFF_AUDIENCE
+      }
+      STAFF_READ_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_READER_OID,
+        staffClaims
+      )
+      STAFF_NO_PERMISSION_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_NO_ROLE_OID,
+        staffClaims
+      )
+      STAFF_EXPORT_TOKEN = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_EXPORTER_OID,
+        staffClaims
+      )
+      STAFF_TOKEN_WITH_USER_AUDIENCE = await signActorToken(
+        privateKey,
+        jwk.kid,
+        STAFF_READER_OID,
+        { issuer: ENTRA_STAFF_ISSUER }
+      )
 
       vi.stubEnv('PORT', '0')
       vi.stubEnv('AWS_REGION', 'eu-west-2')
@@ -278,9 +327,12 @@ describe.skipIf(!floccyAvailable)(
       vi.stubEnv('AWS_ENDPOINT_URL', 'http://localhost:4566')
       vi.stubEnv('S3_FORCE_PATH_STYLE', 'true')
       vi.stubEnv('REFERENCE_DATA_BUCKET', BUCKET)
-      vi.stubEnv('ENTRA_ISSUER', ENTRA_ISSUER)
-      vi.stubEnv('ENTRA_AUDIENCE', ENTRA_AUDIENCE)
-      vi.stubEnv('ENTRA_OIDC_METADATA_URL', entraMetadataUrl)
+      vi.stubEnv('ENTRA_USER_ISSUER', ENTRA_ISSUER)
+      vi.stubEnv('ENTRA_USER_AUDIENCE', ENTRA_AUDIENCE)
+      vi.stubEnv('ENTRA_USER_OIDC_METADATA_URL', entraMetadataUrl)
+      vi.stubEnv('ENTRA_STAFF_ISSUER', ENTRA_STAFF_ISSUER)
+      vi.stubEnv('ENTRA_STAFF_AUDIENCE', ENTRA_STAFF_AUDIENCE)
+      vi.stubEnv('ENTRA_STAFF_OIDC_METADATA_URL', entraMetadataUrl)
       vi.stubEnv('ENTRA_USER_ID_CLAIM', ENTRA_IDENTIFIER_CLAIM)
       vi.stubEnv('AUTHORIZATION_SERVICE_ID', AUTHORIZATION_SERVICE_ID)
       vi.stubEnv(
@@ -432,6 +484,31 @@ describe.skipIf(!floccyAvailable)(
       })
       expect(vessels.statusCode).toBe(200)
       expect(vessels.result.items[0].id).toMatch(/^[0-9a-f-]{36}$/i)
+      expect(vessels.result.items[0]).toMatchObject({
+        administration: 'England',
+        adminPort: { code: 'GBPLY', name: 'Plymouth' },
+        pln: 'PH1234',
+        displayName: 'ACHILLES PH1234'
+      })
+
+      const filtered = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/vessels?administration=England&administration=Wales&status=active&adminPort=plym&sort=-pln&limit=10',
+        headers: authHeaders
+      })
+      expect(filtered.statusCode).toBe(200)
+      expect(filtered.result.items.map((item) => item.pln)).toContain('PH1234')
+      expect(filtered.result.limit).toBe(10)
+      expect(filtered.result.total).toBeGreaterThanOrEqual(1)
+
+      const unresolved = await server.inject({
+        method: 'GET',
+        url: `/api/v1/reference-data/vessels?ids=${vessels.result.items[0].id},99999999-9999-4999-8999-999999999999`,
+        headers: authHeaders
+      })
+      expect(unresolved.result.unresolvedIds).toEqual([
+        '99999999-9999-4999-8999-999999999999'
+      ])
 
       const gears = await server.inject({
         method: 'GET',
@@ -771,6 +848,127 @@ describe.skipIf(!floccyAvailable)(
         headers: { authorization: `Bearer ${READ_TOKEN}` }
       })
       expect(mapPorts.statusCode).toBe(200)
+    })
+
+    test('workforce (staff) tenant tokens are authenticated and authorised by role', async () => {
+      const staffRead = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${STAFF_READ_TOKEN}` }
+      })
+      expect(staffRead.statusCode).toBe(200)
+
+      const staffNoRole = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${STAFF_NO_PERMISSION_TOKEN}` }
+      })
+      expect(staffNoRole.statusCode).toBe(403)
+
+      const staffWrongAudience = await server.inject({
+        method: 'GET',
+        url: '/api/v1/reference-data/ports',
+        headers: { authorization: `Bearer ${STAFF_TOKEN_WITH_USER_AUDIENCE}` }
+      })
+      expect(staffWrongAudience.statusCode).toBe(401)
+
+      const serialisedLogs = JSON.stringify(capturedLogs)
+      expect(serialisedLogs).not.toContain(STAFF_READ_TOKEN)
+      expect(serialisedLogs).not.toContain(STAFF_NO_PERMISSION_TOKEN)
+    })
+
+    test('vessel CSV export requires the export capability and streams the filtered vessels', async () => {
+      const vesselsUrl = '/api/v1/reference-data/vessels'
+
+      const readOnly = await server.inject({
+        method: 'GET',
+        url: `${vesselsUrl}?format=csv`,
+        headers: { authorization: `Bearer ${STAFF_READ_TOKEN}` }
+      })
+      expect(readOnly.statusCode).toBe(403)
+      expect(readOnly.headers['content-type']).not.toMatch(/csv/)
+
+      const exported = await server.inject({
+        method: 'GET',
+        url: `${vesselsUrl}?format=csv&status=inactive&sort=name&offset=1&limit=1`,
+        headers: { authorization: `Bearer ${STAFF_EXPORT_TOKEN}` }
+      })
+      expect(exported.statusCode).toBe(200)
+      expect(exported.headers['content-type']).toBe('text/csv; charset=utf-8')
+      expect(exported.headers['content-disposition']).toMatch(
+        /^attachment; filename="vessels-\d{4}-\d{2}-\d{2}\.csv"$/
+      )
+      expect(exported.headers['cache-control']).toBe('no-store')
+      expect(exported.headers.etag).toBeUndefined()
+      const [header, ...rows] = exported.payload.trimEnd().split('\r\n')
+      expect(header).toBe(
+        'Vessel,PLN,RSS,Administration,Admin port,Port code,CFR number,Status'
+      )
+      expect(rows.every((row) => row.endsWith(',Inactive'))).toBe(true)
+
+      const unsupported = await server.inject({
+        method: 'GET',
+        url: `${vesselsUrl}?format=xml`,
+        headers: { authorization: `Bearer ${STAFF_EXPORT_TOKEN}` }
+      })
+      expect(unsupported.statusCode).toBe(400)
+
+      expect(JSON.stringify(capturedLogs)).not.toContain(STAFF_EXPORT_TOKEN)
+    })
+
+    test('authorisation matrix: user read, staff without capability, staff with read and staff with export', async () => {
+      const base = '/api/v1/reference-data'
+      const readRoutes = [
+        `${base}/manifest`,
+        `${base}/vessels`,
+        `${base}/gears`,
+        `${base}/ports`,
+        `${base}/species`,
+        `${base}/map/land`,
+        `${base}/map/statistical-areas`,
+        `${base}/map/ports`
+      ]
+      const actors = [
+        { token: READ_TOKEN, readStatus: 200, exportStatus: 403 },
+        {
+          token: STAFF_NO_PERMISSION_TOKEN,
+          readStatus: 403,
+          exportStatus: 403
+        },
+        { token: STAFF_READ_TOKEN, readStatus: 200, exportStatus: 403 },
+        { token: STAFF_EXPORT_TOKEN, readStatus: 200, exportStatus: 200 }
+      ]
+
+      for (const { token, readStatus, exportStatus } of actors) {
+        for (const url of readRoutes) {
+          const response = await server.inject({
+            method: 'GET',
+            url,
+            headers: { authorization: `Bearer ${token}` }
+          })
+          expect(response.statusCode, url).toBe(readStatus)
+        }
+        const exported = await server.inject({
+          method: 'GET',
+          url: `${base}/vessels?format=csv`,
+          headers: { authorization: `Bearer ${token}` }
+        })
+        expect(exported.statusCode, 'vessels?format=csv').toBe(exportStatus)
+      }
+
+      // A read-only user and a staff principal holding only read/export cannot upload.
+      for (const token of [READ_TOKEN, STAFF_READ_TOKEN, STAFF_EXPORT_TOKEN]) {
+        const upload = await server.inject({
+          method: 'PUT',
+          url: `${base}/ports?validateOnly=true`,
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'multipart/form-data; boundary=x'
+          },
+          payload: '--x--'
+        })
+        expect(upload.statusCode).toBe(403)
+      }
     })
 
     test('security and logging smoke checks', async () => {

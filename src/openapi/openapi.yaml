@@ -213,8 +213,42 @@ paths:
       summary: List/search vessels
       tags: [Vessels]
       parameters:
-        - $ref: '#/components/parameters/ViewParam'
+        - $ref: '#/components/parameters/VesselViewParam'
         - $ref: '#/components/parameters/QueryParam'
+        - name: name
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: Case-insensitive contains match on `name`.
+        - name: pln
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: >-
+            Case-insensitive exact match on the resolved PLN (`identifiers.externalMark`,
+            else `identifiers.registrationNumber`).
+        - name: adminPort
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: Case-insensitive contains match on the admin port name or code.
+        - name: administration
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [England, Wales, Scotland, Northern Ireland, Isle of Man]
+          description: Repeatable; OR within the parameter, AND with other parameters.
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { type: string, enum: [active, inactive] }
+          description: >-
+            Repeatable; OR within the parameter. `inactive` matches any status other than
+            `active`. When supplied it replaces the default exclusion of inactive vessels.
         - name: cfr
           in: query
           schema: { type: string }
@@ -260,19 +294,44 @@ paths:
               - -registrationNumber
               - lengthOverallMetres
               - -lengthOverallMetres
+              - pln
+              - -pln
+              - administration
+              - -administration
+              - adminPort
+              - -adminPort
+              - status
+              - -status
         - $ref: '#/components/parameters/OffsetParam'
         - $ref: '#/components/parameters/LimitParam'
+        - name: format
+          in: query
+          description: >-
+            `csv` exports every matching vessel as a CSV file and requires the
+            `reference-data.export` permission (`reference-data.read` alone returns 403).
+            `offset` and `limit` are ignored. Any other value returns 400.
+          schema: { type: string, enum: [csv] }
         - $ref: '#/components/parameters/IfNoneMatchHeader'
       responses:
         '200':
-          description: A page of vessels (canonical or mobile view).
+          description: >-
+            A page of vessels in the single enriched representation, or (with `format=csv`)
+            every matching vessel as a streamed CSV file.
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControlRead' }
+            Content-Disposition:
+              description: >-
+                `attachment; filename="vessels-<YYYY-MM-DD>.csv"` (CSV export only; the CSV
+                response sends `Cache-Control: no-store` and no ETag).
+              schema: { type: string }
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VesselsCollectionResponse'
+            text/csv:
+              schema: { type: string }
+              example: "Vessel,PLN,RSS,Administration,Admin port,Port code,CFR number,Status\r\nAchilles,PH1234,PH1234,England,Plymouth,GBPLY,GBR000A1234,Active\r\n"
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -286,20 +345,18 @@ paths:
       tags: [Vessels]
       parameters:
         - $ref: '#/components/parameters/GuidIdParam'
-        - $ref: '#/components/parameters/ViewParam'
+        - $ref: '#/components/parameters/VesselViewParam'
         - $ref: '#/components/parameters/IfNoneMatchHeader'
       responses:
         '200':
-          description: A single vessel (canonical or mobile view).
+          description: A single vessel in the single enriched representation.
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControlRead' }
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/VesselItem'
-                  - $ref: '#/components/schemas/VesselMobileItem'
+                $ref: '#/components/schemas/VesselResponseItem'
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -824,7 +881,7 @@ components:
         `401 unauthorized`; valid token lacking the required permission →
         `403 forbidden`; Authentication Service unavailable →
         `503 authentication_service_unavailable`. Read routes require
-        `reference-data.read`; the upload route requires `reference-data.upload`.
+        `reference-data.read`; the upload route requires `reference-data.upload`; the vessel CSV export (`format=csv`) requires `reference-data.export`.
         Health/readiness/dependency-status routes never require authentication.
 
   parameters:
@@ -834,6 +891,14 @@ components:
       required: true
       schema: { type: string, format: uuid }
       description: The resource GUID.
+    VesselViewParam:
+      name: view
+      in: query
+      schema: { type: string }
+      description: >-
+        Accepted and ignored on vessel endpoints (any value, never `400`); vessels have a
+        single enriched representation.
+
     ViewParam:
       name: view
       in: query
@@ -1066,6 +1131,7 @@ components:
         - id
         - name
         - identifiers
+        - administration
         - typeCode
         - registrationCountryCode
         - lengthOverallMetres
@@ -1076,6 +1142,17 @@ components:
         name: { type: string, minLength: 1 }
         namePln: { type: ['string', 'null'] }
         identifiers: { $ref: '#/components/schemas/VesselIdentifiers' }
+        administration:
+          type: string
+          enum: [England, Wales, Scotland, Northern Ireland, Isle of Man]
+        adminPort:
+          description: Reference to a port by code; the name is resolved at read time and never stored.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 1 }
         typeCode: { type: string, minLength: 1 }
         registrationCountryCode: { type: string, minLength: 1 }
         lengthOverallMetres: { type: number, exclusiveMinimum: 0 }
@@ -1083,16 +1160,26 @@ components:
         activeFrom: { type: string, format: date }
         activeTo: { type: ['string', 'null'], format: date }
 
-    VesselMobileItem:
-      type: object
-      required: [id, name, pln, cfr, displayName, lengthOverallMetres]
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        pln: { type: ['string', 'null'] }
-        cfr: { type: ['string', 'null'] }
-        displayName: { type: string }
-        lengthOverallMetres: { type: number }
+    VesselResponseItem:
+      description: >-
+        Stored vessel fields plus fields derived at response time (never persisted).
+        `adminPort.name` is null when the code is not in the active ports dataset.
+      allOf:
+        - { $ref: '#/components/schemas/VesselItem' }
+        - type: object
+          required: [pln, cfr, displayName]
+          properties:
+            adminPort:
+              oneOf:
+                - type: 'null'
+                - type: object
+                  required: [code, name]
+                  properties:
+                    code: { type: string, minLength: 1 }
+                    name: { type: ['string', 'null'] }
+            pln: { type: ['string', 'null'] }
+            cfr: { type: ['string', 'null'] }
+            displayName: { type: string }
 
     VesselsCollectionResponse:
       allOf:
@@ -1101,16 +1188,18 @@ components:
           required: [dataset, view, total, items]
           properties:
             dataset: { type: string, const: vessels }
-            view: { type: string, enum: [canonical, mobile] }
+            view: { type: string }
+            unresolvedIds:
+              type: array
+              description: >-
+                Present only when `ids` is supplied: valid-format ids not in the dataset.
+              items: { type: string, format: uuid }
             total: { type: integer, minimum: 0 }
             offset: { type: integer, minimum: 0 }
             limit: { type: integer, minimum: 1 }
             items:
               type: array
-              items:
-                oneOf:
-                  - { $ref: '#/components/schemas/VesselItem' }
-                  - { $ref: '#/components/schemas/VesselMobileItem' }
+              items: { $ref: '#/components/schemas/VesselResponseItem' }
 
     # ---------- Gears ----------
     GearCategory:

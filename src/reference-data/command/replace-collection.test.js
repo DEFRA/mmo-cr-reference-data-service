@@ -4,6 +4,7 @@ import { replaceCollection } from './replace-collection.js'
 import { createInMemoryDataStore } from '#/reference-data/in-memory-store/index.js'
 import { calculateDeterministicEtag } from '#/reference-data/query/result-etag.js'
 import validPortsCollection from '#/common/schemas/fixtures/valid/ports.json' with { type: 'json' }
+import validVesselsCollection from '#/common/schemas/fixtures/valid/vessels.json' with { type: 'json' }
 
 function createFakePersistence(
   backing = { objects: new Map(), manifestState: null, manifestCounter: 0 }
@@ -455,5 +456,103 @@ describe('#replaceCollection', () => {
       retryable: true,
       partialFailure: true
     })
+  })
+})
+
+describe('#replaceCollection vessel adminPort references', () => {
+  const clock = () => createClock(['2026-09-17T00:00:00Z'])
+  const publishVessels = ({ persistence, store, collection }) =>
+    replaceCollection({
+      dataset: 'vessels',
+      schemaVersion: '1.0',
+      collection,
+      collectionVersion: collection.version,
+      persistence,
+      store,
+      clock: clock()
+    })
+  const publishPorts = ({ persistence, store }) =>
+    replaceCollection({
+      dataset: 'ports',
+      schemaVersion: '1.0',
+      collection: validPortsCollection,
+      collectionVersion: validPortsCollection.version,
+      persistence,
+      store,
+      clock: clock()
+    })
+
+  test('publishes vessels whose adminPort resolves to a published port', async () => {
+    const persistence = createFakePersistence()
+    const store = createInMemoryDataStore()
+    await publishPorts({ persistence, store })
+
+    const result = await publishVessels({
+      persistence,
+      store,
+      collection: validVesselsCollection
+    })
+
+    expect(result.outcome).toBe('activated')
+    expect(store.hasCollection('vessels')).toBe(true)
+  })
+
+  test('rejects an unknown adminPort code and leaves the prior vessels active', async () => {
+    const persistence = createFakePersistence()
+    const store = createInMemoryDataStore()
+    await publishPorts({ persistence, store })
+    await publishVessels({
+      persistence,
+      store,
+      collection: validVesselsCollection
+    })
+
+    const bad = structuredClone(validVesselsCollection)
+    bad.version = '2026.09.12.1'
+    bad.items[0].adminPort = { code: 'NOPE' }
+    const result = await publishVessels({ persistence, store, collection: bad })
+
+    expect(result.outcome).toBe('invalid')
+    expect(result.errors).toEqual([
+      expect.objectContaining({
+        code: 'unknown_port_code',
+        path: 'items[0].adminPort.code'
+      })
+    ])
+    expect(store.getCollection('vessels').version).toBe(
+      validVesselsCollection.version
+    )
+  })
+
+  test('fails with a retryable error, persisting nothing, when ports are unavailable', async () => {
+    const persistence = createFakePersistence()
+    const store = createInMemoryDataStore()
+
+    await expect(
+      publishVessels({
+        persistence,
+        store,
+        collection: validVesselsCollection
+      })
+    ).rejects.toMatchObject({
+      code: 'reference_data_unavailable',
+      retryable: true
+    })
+    expect(
+      persistence._hasObject('vessels', validVesselsCollection.version)
+    ).toBe(false)
+    expect(store.hasCollection('vessels')).toBe(false)
+  })
+
+  test('populates an empty store from an idempotent replay of the active version', async () => {
+    const persistence = createFakePersistence()
+    await publishPorts({ persistence, store: createInMemoryDataStore() })
+    const freshStore = createInMemoryDataStore()
+
+    const result = await publishPorts({ persistence, store: freshStore })
+
+    expect(result.outcome).toBe('idempotent')
+    expect(freshStore.hasCollection('ports')).toBe(true)
+    expect(freshStore.getManifest()).not.toBeNull()
   })
 })

@@ -14,6 +14,8 @@ const validVessel = {
     externalMark: 'PH1234',
     registrationNumber: 'PH1234'
   },
+  administration: 'England',
+  adminPort: { code: 'GBPLY' },
   typeCode: 'FISHING',
   registrationCountryCode: 'GBR',
   lengthOverallMetres: 8.74,
@@ -34,6 +36,52 @@ describe('#vesselItemSchema', () => {
     expect(value.id).toBe('73168db4-1996-46f8-91cb-2288fe2e689c')
     expect(value.identifiers.cfr).toBe('GBR000A1234')
     expect(value.identifiers).not.toHaveProperty('id')
+  })
+
+  test.each([
+    'England',
+    'Wales',
+    'Scotland',
+    'Northern Ireland',
+    'Isle of Man'
+  ])('accepts the administration %s', (administration) => {
+    expect(
+      vesselItemSchema.validate({ ...validVessel, administration }).error
+    ).toBeUndefined()
+  })
+
+  test.each([undefined, 'england', 'Jersey', ''])(
+    'rejects administration %j',
+    (administration) => {
+      const { administration: _omitted, ...withoutAdministration } = validVessel
+      const item =
+        administration === undefined
+          ? withoutAdministration
+          : { ...validVessel, administration }
+
+      expect(vesselItemSchema.validate(item).error).toBeDefined()
+    }
+  )
+
+  test('accepts adminPort as null or absent', () => {
+    const { adminPort: _omitted, ...withoutAdminPort } = validVessel
+
+    expect(
+      vesselItemSchema.validate({ ...validVessel, adminPort: null }).error
+    ).toBeUndefined()
+    expect(vesselItemSchema.validate(withoutAdminPort).error).toBeUndefined()
+  })
+
+  test('rejects an adminPort without a code, or carrying a stored name', () => {
+    expect(
+      vesselItemSchema.validate({ ...validVessel, adminPort: {} }).error
+    ).toBeDefined()
+    expect(
+      vesselItemSchema.validate({
+        ...validVessel,
+        adminPort: { code: 'GBPLY', name: 'Plymouth' }
+      }).error
+    ).toBeDefined()
   })
 
   test('rejects an invalid item GUID', () => {

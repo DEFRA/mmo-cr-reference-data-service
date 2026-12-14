@@ -109,7 +109,8 @@ function runNormaliseAndBusinessStage({
   dataset,
   collection,
   collector,
-  correlationId
+  correlationId,
+  referenceContext
 }) {
   const {
     value: normalised,
@@ -126,7 +127,8 @@ function runNormaliseAndBusinessStage({
   )
 
   const businessResult = resolveDatasetBusinessValidator(dataset)(normalised, {
-    correlationId
+    correlationId,
+    referenceContext
   })
   addErrors(collector, businessResult?.errors ?? [], dataset, correlationId)
   addWarnings(collector, businessResult?.warnings ?? [], dataset, correlationId)
@@ -135,7 +137,9 @@ function runNormaliseAndBusinessStage({
 }
 
 /**
- * @param {{ dataset: string, schemaVersion: string, collection: *, correlationId?: string }} params
+ * @param {{ dataset: string, schemaVersion: string, collection: *, correlationId?: string, referenceContext?: { activePortCodes?: Set<string> } }} params
+ *   `referenceContext` is an optional read-only snapshot of other active datasets, built
+ *   by the caller (see `buildReferenceContext`) so this module never touches the store.
  * @param {boolean} [includeNormalisedCollection] when true and the collection is valid,
  *   includes the normalised collection value on the result (Step 22 needs it to persist
  *   and publish; Step 21's own validation-only response never sets this, so it never
@@ -147,6 +151,7 @@ export function validateCollectionUpload({
   schemaVersion,
   collection,
   correlationId,
+  referenceContext,
   includeNormalisedCollection = false
 } = {}) {
   const collector = createIssueCollector()
@@ -167,7 +172,8 @@ export function validateCollectionUpload({
     dataset,
     collection,
     collector,
-    correlationId
+    correlationId,
+    referenceContext
   })
 
   const result = collector.toResult({

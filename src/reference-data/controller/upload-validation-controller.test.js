@@ -25,6 +25,7 @@ import {
 } from './controller-test-helpers.js'
 import { createInMemoryDataStore } from '#/reference-data/in-memory-store/index.js'
 import validPortsCollection from '#/common/schemas/fixtures/valid/ports.json' with { type: 'json' }
+import validVesselsCollection from '#/common/schemas/fixtures/valid/vessels.json' with { type: 'json' }
 
 // Deliberately simple sequential stub: each authenticate() call records the
 // resolved token's roles in closure state for the immediately following
@@ -173,6 +174,61 @@ describe('#createUploadValidationController (validation-only mode)', () => {
     await expect(
       invoke(handler, { authorization: 'Bearer write-token', payload: {} })
     ).rejects.toMatchObject({ code: 'invalid_request' })
+  })
+})
+
+describe('#createUploadValidationController (vessel adminPort validation-only)', () => {
+  function buildController(store) {
+    return createUploadValidationController({
+      security: createStubSecurity(),
+      store
+    })
+  }
+  const upload = (handler, collection) =>
+    invoke(handler, {
+      authorization: 'Bearer write-token',
+      params: { dataset: 'vessels' },
+      payload: { file: filePart(collection) }
+    })
+
+  function storeWithPorts() {
+    const store = createInMemoryDataStore()
+    store.setCollection('ports', validPortsCollection, {
+      collectionId: validPortsCollection.collectionId,
+      version: validPortsCollection.version
+    })
+    return store
+  }
+
+  test('validates vessels against the active ports without persisting anything', async () => {
+    const store = storeWithPorts()
+    const { handler } = buildController(store)
+
+    const state = await upload(handler, validVesselsCollection)
+
+    expect(state.payload).toMatchObject({ dataset: 'vessels', valid: true })
+    expect(store.hasCollection('vessels')).toBe(false)
+  })
+
+  test('reports an unknown adminPort code as a business validation failure', async () => {
+    const { handler } = buildController(storeWithPorts())
+    const bad = structuredClone(validVesselsCollection)
+    bad.items[0].adminPort = { code: 'NOPE' }
+
+    await expect(upload(handler, bad)).rejects.toMatchObject({
+      code: 'business_validation_failed'
+    })
+  })
+
+  test('fails with a retryable error when ports are not loaded', async () => {
+    const { handler } = buildController(createInMemoryDataStore())
+
+    await expect(upload(handler, validVesselsCollection)).rejects.toMatchObject(
+      {
+        code: 'reference_data_unavailable',
+        retryable: true
+      }
+    )
   })
 })
 

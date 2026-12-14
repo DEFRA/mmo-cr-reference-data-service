@@ -7,7 +7,7 @@
 // User Profile Service role entries have the form `{vesselId}--{roleName}`. The
 // vessel part is ignored; only `roleName` is looked up in the role-definitions
 // catalogue, and access is granted when that role's capabilityIds include the
-// required capability (`reference-data.read` or `reference-data.upload`).
+// required capability (`reference-data.read`, `reference-data.upload` or `reference-data.export`).
 // It never trusts role claims from the token or caller input — every role comes
 // from a freshly resolved or still-valid cached User Profile Service response.
 

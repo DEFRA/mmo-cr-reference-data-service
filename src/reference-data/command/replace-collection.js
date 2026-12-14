@@ -16,6 +16,7 @@ import { calculateChecksum } from '#/reference-data/persistence/checksum.js'
 import { calculateDeterministicEtag } from '#/reference-data/query/result-etag.js'
 import { validateManifest } from '#/reference-data/cache-refresh/manifest-validation.js'
 import { validateCollectionUpload } from './validate-collection-upload.js'
+import { buildReferenceContext } from './build-reference-context.js'
 
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
 
@@ -286,6 +287,30 @@ async function activateNewVersion({
 }
 
 /**
+ * The persisted active collection already equals the upload, so a store that does not
+ * hold it yet (e.g. a freshly started process) can be safely populated with it; later
+ * uploads that reference this dataset (vessels -> ports) rely on that.
+ */
+async function populateStoreIfEmpty({
+  store,
+  dataset,
+  normalised,
+  activeEntry,
+  activeManifest
+}) {
+  if (store.hasCollection(dataset)) {
+    return
+  }
+  await publishLocally({
+    store,
+    dataset,
+    normalised,
+    newEntry: activeEntry,
+    nextManifest: activeManifest
+  })
+}
+
+/**
  * @param {Object} params
  * @param {string} params.dataset
  * @param {string} params.schemaVersion
@@ -318,6 +343,7 @@ export async function replaceCollection({
     schemaVersion,
     collection,
     correlationId,
+    referenceContext: buildReferenceContext({ dataset, collection, store }),
     includeNormalisedCollection: true
   })
 
@@ -344,6 +370,13 @@ export async function replaceCollection({
     warnings: validation.warnings
   })
   if (idempotentResult) {
+    await populateStoreIfEmpty({
+      store,
+      dataset,
+      normalised,
+      activeEntry,
+      activeManifest
+    })
     return idempotentResult
   }
 

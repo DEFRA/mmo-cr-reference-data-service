@@ -88,6 +88,23 @@ describe('#parseCollectionQuery', () => {
     )
   })
 
+  test('a config with ignoreView accepts any view and echoes a string value', () => {
+    const singleView = createQueryConfiguration({
+      dataset: 'vessels',
+      format: 'json',
+      getGuid: (r) => r.id,
+      ignoreView: true
+    })
+
+    expect(parseCollectionQuery(singleView, { view: 'anything' }).view).toBe(
+      'anything'
+    )
+    expect(parseCollectionQuery(singleView, { view: ['a', 'b'] }).view).toBe(
+      'canonical'
+    )
+    expect(parseCollectionQuery(singleView, {}).view).toBe('canonical')
+  })
+
   test('free-text query parses and trims', () => {
     expect(parseCollectionQuery(config, { query: '  boat  ' }).freeText).toBe(
       'boat'

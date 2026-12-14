@@ -62,6 +62,7 @@ Service integration (see [README § Security](../README.md#security)). Authentic
 | `GET /api/v1/reference-data/manifest`                                                | `reference-data.read`   |
 | `GET .../vessels`, `.../gears`, `.../ports`, `.../species` (collection + item)       | `reference-data.read`   |
 | `GET .../map/land`, `.../map/statistical-areas` (collection + item), `.../map/ports` | `reference-data.read`   |
+| `GET .../vessels?format=csv` (CSV export)                                            | `reference-data.export` |
 | `PUT .../{dataset}` (validation-only or full replacement)                            | `reference-data.upload` |
 
 A missing/invalid/expired token returns `401 unauthorized`; a valid token lacking the required
@@ -205,7 +206,10 @@ Example response:
 
 ## Canonical and mobile views
 
-Every dataset collection/item route accepts `?view=canonical` (default) or `?view=mobile`.
+Gears, ports and species collection/item routes accept `?view=canonical` (default) or
+`?view=mobile`. **Vessels are the exception**: they have a single enriched representation (see
+[Vessels](#vessels)); `view` is still accepted on vessel routes with any value but is ignored and
+only echoed in the collection body's `view` field.
 
 - **`canonical`** returns the complete, authoritative record (every legacy-aligned field, full
   GUID and business-identifier set).
@@ -214,44 +218,13 @@ Every dataset collection/item route accepts `?view=canonical` (default) or `?vie
   only fields (denormalised search text, lookup-index scaffolding) are always stripped. Mobile
   projections are never separately persisted — they are computed per request from the active
   canonical collection.
-- An unsupported `view` value returns `400 invalid_request`.
+- An unsupported `view` value on gears, ports or species returns `400 invalid_request`.
 
 | Dataset   | Mobile fields                                                                                                                                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vessels` | `id`, `name`, `pln`, `cfr`, `displayName`, `lengthOverallMetres`                                                                                                                                                                               |
 | `gears`   | `id`, `code`, `name`, `category { id, code, name }`, `pairFishing`, `requiredMeasurementIds`, `variableMeasurementIds`, plus a collection-level `measurements` array and (when `vesselLengthMetres` was supplied) a `context.vesselLengthBand` |
 | `ports`   | `id`, `code`, `name`, `displayName`, `coordinate`                                                                                                                                                                                              |
 | `species` | `id`, `faoCode`, `scientificName`, `displayName` (resolved per [Species](#species) below)                                                                                                                                                      |
-
-Example — vessel canonical vs mobile:
-
-```json
-// GET /api/v1/reference-data/vessels/00000000-0000-4000-8000-000000000011
-{
-  "id": "00000000-0000-4000-8000-000000000011",
-  "name": "Example Vessel",
-  "namePln": null,
-  "identifiers": {
-    "cfr": "GBR000A12345",
-    "externalMark": "PZ1",
-    "registrationNumber": "R12345"
-  },
-  "lengthOverallMetres": 9.5,
-  "status": "active"
-}
-```
-
-```json
-// GET /api/v1/reference-data/vessels/00000000-0000-4000-8000-000000000011?view=mobile
-{
-  "id": "00000000-0000-4000-8000-000000000011",
-  "name": "Example Vessel",
-  "pln": "PZ1",
-  "cfr": "GBR000A12345",
-  "displayName": "Example Vessel PZ1",
-  "lengthOverallMetres": 9.5
-}
-```
 
 ## Vessels
 
@@ -260,20 +233,155 @@ GET /api/v1/reference-data/vessels
 GET /api/v1/reference-data/vessels/{id}
 ```
 
-| Query parameter                                            | Behaviour                                                              |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `query`                                                    | Free-text search across name, `namePln`, and every business identifier |
-| `cfr`, `uvi`, `ircs`, `externalMark`, `registrationNumber` | Exact match, case-insensitive                                          |
-| `mmsi`                                                     | Exact match, case-sensitive                                            |
-| `ids`                                                      | Comma-separated list of GUIDs (max 50), deduplicated                   |
-| `includeInactive`                                          | `true`/`false` (default `false`); "active" means `status === "active"` |
-| `sort`                                                     | One of `name`, `namePln`, `cfr`, `externalMark`, `registrationNumber`, |
-| `lengthOverallMetres`; prefix with `-` for descending      |
-| `offset`, `limit`                                          | Pagination (default limit 50, max 500)                                 |
-| `view`                                                     | `canonical` (default) / `mobile`                                       |
+| Query parameter                                            | Behaviour                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`                                                    | Free-text search across name, `namePln`, and every business identifier (case-insensitive contains; punctuation and whitespace are not ignored)                                                                                               |
+| `name`                                                     | Case-insensitive contains match on `name`                                                                                                                                                                                                    |
+| `pln`                                                      | Case-insensitive exact match on the resolved PLN (`externalMark`, else `registrationNumber`)                                                                                                                                                 |
+| `adminPort`                                                | Case-insensitive contains match on the admin port **name or code**                                                                                                                                                                           |
+| `administration`                                           | Repeatable (`?administration=Wales&administration=Scotland`); OR within the parameter. One of `England`, `Wales`, `Scotland`, `Northern Ireland`, `Isle of Man` (exact case)                                                                 |
+| `status`                                                   | Repeatable `active` \| `inactive`; OR within the parameter. `active` is `status === "active"`, `inactive` is any other status. Overrides the default exclusion of inactive vessels                                                           |
+| `cfr`, `uvi`, `ircs`, `externalMark`, `registrationNumber` | Exact match, case-insensitive                                                                                                                                                                                                                |
+| `mmsi`                                                     | Exact match, case-sensitive                                                                                                                                                                                                                  |
+| `ids`                                                      | Comma-separated list of GUIDs (max 50), deduplicated. The response also carries `unresolvedIds`                                                                                                                                              |
+| `includeInactive`                                          | `true`/`false` (default `false`); "active" means `status === "active"`. Ignored when `status` is supplied                                                                                                                                    |
+| `sort`                                                     | One of `name` (default), `namePln`, `cfr`, `externalMark`, `registrationNumber`, `lengthOverallMetres`, `pln`, `administration`, `adminPort` (by resolved port name), `status`; prefix with `-` for descending. Ties break on `id` ascending |
+| `offset`, `limit`                                          | Pagination (default limit 50, max 500). `total` is the number of matches before pagination                                                                                                                                                   |
+| `view`                                                     | Accepted and **ignored** (any value, never `400`)                                                                                                                                                                                            |
+
+Different parameters combine with AND; repeated values of one parameter combine with OR. Text
+filter values (`query`, `name`, `pln`, `adminPort`) are trimmed, must be non-empty and are limited
+to 200 characters; there is no regular-expression input. A request with no parameter other than
+`view` still returns the whole collection unpaginated (no `offset`/`limit` in the response), so
+clients should always send `limit`. An invalid value returns `400 invalid_request` with a message
+naming the parameter (for example `administration contains unsupported value(s); ...`).
+
+`unresolvedIds` (present only when `ids` is supplied) lists, in request order, the valid-format
+ids that are not in the vessels dataset at all; unknown ids never fail the request. A vessel that
+exists but is inactive (and so is excluded by default) is **not** reported as unresolved.
+
+```http
+GET /api/v1/reference-data/vessels?administration=Wales&administration=Scotland&status=active&sort=-pln&limit=10
+GET /api/v1/reference-data/vessels?ids=<guid>,<guid>
+```
 
 Unknown query parameters return `400 invalid_request`. Unknown `{id}` returns
 `404 reference_item_not_found`.
+
+### Vessel CSV export
+
+```http
+GET /api/v1/reference-data/vessels?format=csv
+```
+
+Requires `reference-data.export`; `reference-data.read` alone (or `reference-data.upload`) returns
+`403 forbidden` with no data. `format` accepts exactly `csv` (a repeated value or any other value
+returns `400 invalid_request` naming `format`). The export reuses every vessel filter and sort
+above, so it contains the same vessels the admin table shows for the same query, but it ignores
+`offset` and `limit` and always contains **every** match (an empty result is the header row only).
+A request without `format` is the ordinary JSON query.
+
+| Column           | Source                                                   |
+| ---------------- | -------------------------------------------------------- |
+| `Vessel`         | `name`                                                   |
+| `PLN`            | resolved PLN                                             |
+| `RSS`            | `identifiers.registrationNumber`                         |
+| `Administration` | `administration`                                         |
+| `Admin port`     | resolved admin port name (empty when unresolved)         |
+| `Port code`      | admin port code                                          |
+| `CFR number`     | `identifiers.cfr`                                        |
+| `Status`         | `Active` for `status === "active"`, otherwise `Inactive` |
+
+The response is `200 text/csv; charset=utf-8` with `Content-Disposition: attachment;
+filename="vessels-<YYYY-MM-DD>.csv"` (UTC date) and `Cache-Control: no-store`. It carries no
+`ETag` and `If-None-Match` is not honoured. Lines end in CRLF, cells containing a comma, quote or
+line break are quoted per RFC 4180, and any cell starting with `=`, `+`, `-`, `@`, tab or carriage
+return is prefixed with `'` so spreadsheet software never evaluates it as a formula. Rows are
+streamed with backpressure, so the download starts immediately and the CSV is never built as one
+in-memory string (the service's active vessel collection is itself held in memory, as for every
+read).
+
+A completed export is audited (`reference-data.vessels-export`) with the actor id, the row count and
+the names of the filters used (plus the `administration`, `status` and `sort` values); filter text,
+identifiers and file content are never audited or logged. Denied, invalid, failed or aborted
+requests are not audited as exports.
+
+### Vessel response representation
+
+`GET /vessels` and `GET /vessels/{id}` return one representation for every `view` value: all
+stored fields (including `administration` and `adminPort`) plus fields derived at response time
+and never persisted:
+
+| Derived field    | Rule                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `pln`            | `identifiers.externalMark`, else `identifiers.registrationNumber`, else `null`                  |
+| `cfr`            | `identifiers.cfr`, else `null`                                                                  |
+| `displayName`    | `namePln` when non-blank, else `name` + ` ` + `pln`, else `name`                                |
+| `adminPort.name` | Name of the port with that `code` in the active `ports` dataset; `null` if it is not resolvable |
+
+`adminPort` is `null` when the vessel has none.
+
+**Consumer impact (merged representation).** Every vessel read (collection and item) now returns
+this one representation: the former canonical fields plus `pln`, `cfr`, `displayName` and
+`adminPort { code, name }`. Existing canonical fields are unchanged, so consumers that ignore
+unknown fields keep working. A consumer that sent `?view=mobile` for vessels used to receive the
+small mobile projection and now receives the full record; `view` is accepted and ignored (never
+`400`), and `VesselMobileItem` is removed from the OpenAPI document. ETags change for vessel
+responses on first read after deployment. Gears, ports and species keep their canonical/mobile
+views.
+
+The previous vessel `mobile` projection no longer
+exists: `?view=mobile` now returns this full record (the mobile view was not in use). ETags keep
+their existing mechanism (deterministic per collection revision and parsed request).
+
+```json
+// GET /api/v1/reference-data/vessels/73168db4-1996-46f8-91cb-2288fe2e689c
+{
+  "id": "73168db4-1996-46f8-91cb-2288fe2e689c",
+  "name": "ACHILLES",
+  "namePln": "ACHILLES PH1234",
+  "identifiers": {
+    "cfr": "GBR000A1234",
+    "uvi": null,
+    "mmsi": "232001234",
+    "ircs": "MABC7",
+    "externalMark": "PH1234",
+    "registrationNumber": "PH1234"
+  },
+  "administration": "England",
+  "adminPort": { "code": "GBPLY", "name": "Plymouth" },
+  "typeCode": "FISHING",
+  "registrationCountryCode": "GBR",
+  "lengthOverallMetres": 8.74,
+  "status": "active",
+  "activeFrom": "2015-03-17",
+  "activeTo": null,
+  "pln": "PH1234",
+  "cfr": "GBR000A1234",
+  "displayName": "ACHILLES PH1234"
+}
+```
+
+### Vessel administration and admin port (schema 1.0, additive)
+
+Every published vessel record carries:
+
+| Field            | Type                       | Rule                                                                                                                                        |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `administration` | string, **required**       | Exactly one of `England`, `Wales`, `Scotland`, `Northern Ireland`, `Isle of Man` (anything else is rejected with `invalid_enum_value`)      |
+| `adminPort`      | object or `null`, optional | `{ "code": "<ports code>" }` — a reference only. The port name is never stored; it is resolved from the active `ports` dataset at read time |
+
+`adminPort.code` is validated on upload against **every** port in the active `ports` dataset
+(inactive ports still resolve). An unknown code is rejected with
+`422 business_validation_failed` and the issue code `unknown_port_code` at
+`items[n].adminPort.code`. No vessel-specific RSS field is added: the RSS number is
+`identifiers.registrationNumber` (assumption A-01, pending data-owner confirmation).
+
+> **Publication order: ports before vessels.** A vessels upload that references any `adminPort`
+> needs the `ports` dataset to be loaded. If it is not, the request fails with a retryable
+> `503 reference_data_unavailable`, nothing is persisted and the previously active vessels
+> collection stays active. Publish (or hydrate) `ports` first, then `vessels`. The local bootstrap
+> already does this. A vessels collection with no `adminPort` values does not need ports.
 
 ## Gears
 
@@ -472,6 +580,9 @@ Authorization: Bearer <token with reference-data.upload>
   envelope; a mismatch returns `400 invalid_request`).
 - Bounded by `REFERENCE_DATA_MAX_UPLOAD_BYTES` (25 MiB default) — exceeding it returns
   `413 payload_too_large` before the body is parsed.
+- For `vessels`, `adminPort.code` values are checked against the active `ports` dataset (see
+  [Vessel administration and admin port](#vessel-administration-and-admin-port-schema-10-additive));
+  if `ports` is not loaded the request fails with a retryable `503 reference_data_unavailable`.
 - Runs the full structural → canonical normalisation → business validation pipeline and returns
   counts, `changed`, and `warnings` — **never persists, never updates the manifest, never replaces
   the in-memory active collection**.
@@ -532,7 +643,8 @@ Runs the same validation/normalisation pipeline as the validation-only mode, the
 4. Returns the new (and, on replacement, previous) collection metadata.
 
 **Idempotency**: uploading the same `version` with the same content again succeeds with
-`idempotent: true` and performs no new writes. The same `version` with _different_ content returns
+`idempotent: true` and performs no new writes (if this instance's in-memory store does not yet
+hold that dataset, it is populated from the identical content). The same `version` with _different_ content returns
 `409 collection_version_exists`. A supplied `If-Match` that does not match the active manifest
 entry's `{collectionId, version}` ETag returns `409 collection_modified`. A failed replacement
 (validation failure, conflict, or persistence error) never modifies the active collection or

@@ -81,35 +81,38 @@ npm run dev
 
 Configuration is loaded and validated at startup from environment variables (see [src/config.js](./src/config.js)). All variables have safe local defaults, so the service runs without any `.env` file.
 
-| Variable                                                     | Purpose                                                                          | Required                                                             | Local example                   | Deployed AWS behaviour                                           | Sensitive |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------- | --------- |
-| `PORT`                                                       | Port the server binds to                                                         | No (defaults to `3001`)                                              | `3001`                          | Provided by the platform                                         | No        |
-| `AWS_REGION`                                                 | AWS region for S3-compatible reference-data storage                              | No (defaults to `eu-west-2`)                                         | `eu-west-2`                     | Set by the deployment environment                                | No        |
-| `AWS_ENDPOINT_URL`                                           | S3-compatible endpoint override for local development                            | No                                                                   | `http://floci:4566`             | Must be unset so the AWS SDK uses the default endpoint           | No        |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`                | Static credentials, consumed directly by the AWS SDK (not part of app config)    | Local only                                                           | `test` (via `compose/aws.env`)  | Must not be set; use the platform's IAM role instead             | **Yes**   |
-| `REFERENCE_DATA_BUCKET`                                      | S3-compatible bucket storing reference-data collections                          | No (defaults to `mmo-cr-reference-data-service`)                     | `mmo-cr-reference-data-service` | Deployed environments must set an explicit bucket name           | No        |
-| `S3_FORCE_PATH_STYLE`                                        | Use path-style S3 addressing (required by Floci)                                 | No (defaults to `false`)                                             | `true`                          | Leave unset/`false` for real AWS S3                              | No        |
-| `REFERENCE_DATA_REFRESH_INTERVAL_MS`                         | Interval between reference-data cache-refresh checks                             | No (defaults to `60000`)                                             | `60000`                         | Same as local unless tuned                                       | No        |
-| `REFERENCE_DATA_MAX_UPLOAD_BYTES`                            | Maximum accepted reference-data collection upload size                           | No (defaults to `26214400`)                                          | `26214400`                      | Same as local unless tuned                                       | No        |
-| `LOG_LEVEL`                                                  | Logging verbosity                                                                | No (defaults to `info`)                                              | `info`                          | Same as local unless tuned                                       | No        |
-| `ENTRA_ISSUER`                                               | Expected Microsoft Entra External ID token issuer (`iss` claim)                  | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be set to the tenant's exact issuer value                   | No        |
-| `ENTRA_AUDIENCE`                                             | Expected API audience (`aud` claim) for Entra access tokens                      | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be set to this API's registered audience                    | No        |
-| `ENTRA_OIDC_METADATA_URL`                                    | Entra OpenID Connect discovery metadata document location                        | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be set to the tenant's metadata endpoint                    | No        |
-| `ENTRA_ALLOWED_ALGORITHMS`                                   | Comma-separated signing algorithms accepted for Entra access tokens              | No (defaults to `RS256`)                                             | `RS256`                         | Restrict to the tenant's approved asymmetric algorithms          | No        |
-| `ENTRA_USER_ID_CLAIM`                                        | Token claim providing the stable Entra user identifier                           | **Yes** (required for Entra token authentication to succeed)         | unset                           | Must be confirmed with the Entra and User Profile Service owners | No        |
-| `ENTRA_REQUEST_TIMEOUT_MS`                                   | Timeout for retrieving Entra OIDC metadata and signing keys                      | No (defaults to `2000`)                                              | `2000`                          | Same as local unless tuned                                       | No        |
-| `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Interval for periodic background refresh of Entra OIDC metadata and signing keys | No (defaults to `3600`)                                              | `3600`                          | Same as local unless tuned                                       | No        |
-| `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Minimum interval between controlled signing-key refreshes for an unknown key     | No (defaults to `60`)                                                | `60`                            | Same as local unless tuned                                       | No        |
-| `AUTHORIZATION_SERVICE_ID`                                   | Service identifier presented to the User Profile Service                         | **Yes** (required for User Profile Service authorization to succeed) | unset                           | Must be confirmed with the User Profile Service team             | No        |
-| `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | URL template (with `{entraObjectId}` placeholder) for a user's assigned roles    | **Yes** (required for User Profile Service authorization to succeed) | unset                           | Must be set to the deployed User Profile Service address         | No        |
-| `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | URL for retrieving Reference Data Service role definitions                       | **Yes** (required for User Profile Service authorization to succeed) | unset                           | Set once the User Profile Service contract is confirmed          | No        |
-| `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | Lifetime of a cached user-role lookup result                                     | No (defaults to `300`)                                               | `300`                           | Agree with security reviewer before tuning                       | No        |
-| `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Maximum number of cached user-role lookup results held at once                   | No (defaults to `1000`)                                              | `1000`                          | Agree with security reviewer before tuning                       | No        |
-| `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Lifetime of a cached role-definition lookup result                               | No (defaults to `300`)                                               | `300`                           | Agree with security reviewer before tuning                       | No        |
-| `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Maximum age a stale cached role-definition result may be used during an outage   | No (defaults to `900`)                                               | `900`                           | Agree with security reviewer before tuning                       | No        |
-| `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | Timeout for User Profile Service requests                                        | No (defaults to `2000`)                                              | `2000`                          | Same as local unless tuned                                       | No        |
-| `USER_PROFILE_SERVICE_RETRY_COUNT`                           | Bounded retries for approved transient User Profile Service failures             | No (defaults to `1`)                                                 | `1`                             | Same as local unless tuned                                       | No        |
-| `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | Delay between bounded User Profile Service retries                               | No (defaults to `100`)                                               | `100`                           | Same as local unless tuned                                       | No        |
+| Variable                                                     | Purpose                                                                                                             | Required                                                                      | Local example                   | Deployed AWS behaviour                                                                                        | Sensitive |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------- |
+| `PORT`                                                       | Port the server binds to                                                                                            | No (defaults to `3001`)                                                       | `3001`                          | Provided by the platform                                                                                      | No        |
+| `AWS_REGION`                                                 | AWS region for S3-compatible reference-data storage                                                                 | No (defaults to `eu-west-2`)                                                  | `eu-west-2`                     | Set by the deployment environment                                                                             | No        |
+| `AWS_ENDPOINT_URL`                                           | S3-compatible endpoint override for local development                                                               | No                                                                            | `http://floci:4566`             | Must be unset so the AWS SDK uses the default endpoint                                                        | No        |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`                | Static credentials, consumed directly by the AWS SDK (not part of app config)                                       | Local only                                                                    | `test` (via `compose/aws.env`)  | Must not be set; use the platform's IAM role instead                                                          | **Yes**   |
+| `REFERENCE_DATA_BUCKET`                                      | S3-compatible bucket storing reference-data collections                                                             | No (defaults to `mmo-cr-reference-data-service`)                              | `mmo-cr-reference-data-service` | Deployed environments must set an explicit bucket name                                                        | No        |
+| `S3_FORCE_PATH_STYLE`                                        | Use path-style S3 addressing (required by Floci)                                                                    | No (defaults to `false`)                                                      | `true`                          | Leave unset/`false` for real AWS S3                                                                           | No        |
+| `REFERENCE_DATA_REFRESH_INTERVAL_MS`                         | Interval between reference-data cache-refresh checks                                                                | No (defaults to `60000`)                                                      | `60000`                         | Same as local unless tuned                                                                                    | No        |
+| `REFERENCE_DATA_MAX_UPLOAD_BYTES`                            | Maximum accepted reference-data collection upload size                                                              | No (defaults to `26214400`)                                                   | `26214400`                      | Same as local unless tuned                                                                                    | No        |
+| `LOG_LEVEL`                                                  | Logging verbosity                                                                                                   | No (defaults to `info`)                                                       | `info`                          | Same as local unless tuned                                                                                    | No        |
+| `ENTRA_USER_ISSUER`                                          | Expected Microsoft Entra External ID (customer) token issuer (`iss` claim). Deprecated fallback: `ENTRA_ISSUER`     | **Yes** (required for customer token authentication to succeed)               | unset                           | Must be set to the customer tenant's exact issuer value                                                       | No        |
+| `ENTRA_STAFF_ISSUER`                                         | Expected Microsoft Entra workforce (staff) token issuer (`iss` claim)                                               | No (staff access is disabled when all three `ENTRA_STAFF_*` values are unset) | unset                           | Set together with the staff audience and metadata URL; must differ from `ENTRA_USER_ISSUER`, or startup fails | No        |
+| `ENTRA_USER_AUDIENCE`                                        | Expected API audience (`aud` claim) for customer access tokens. Deprecated fallback: `ENTRA_AUDIENCE`               | **Yes** (required for customer token authentication to succeed)               | unset                           | Must be set to this API's registered audience                                                                 | No        |
+| `ENTRA_STAFF_AUDIENCE`                                       | Expected API audience (`aud` claim) for workforce (staff) access tokens                                             | No (all three `ENTRA_STAFF_*` values, or none)                                | unset                           | Must be an audience this service accepts for forwarded staff tokens                                           | No        |
+| `ENTRA_USER_OIDC_METADATA_URL`                               | Customer-tenant OpenID Connect discovery metadata document location. Deprecated fallback: `ENTRA_OIDC_METADATA_URL` | **Yes** (required for customer token authentication to succeed)               | unset                           | Must be set to the customer tenant's metadata endpoint                                                        | No        |
+| `ENTRA_STAFF_OIDC_METADATA_URL`                              | Workforce-tenant OpenID Connect discovery metadata document location                                                | No (all three `ENTRA_STAFF_*` values, or none)                                | unset                           | Must be set to the workforce tenant's metadata endpoint                                                       | No        |
+| `ENTRA_ALLOWED_ALGORITHMS`                                   | Comma-separated signing algorithms accepted for Entra access tokens                                                 | No (defaults to `RS256`)                                                      | `RS256`                         | Restrict to the tenant's approved asymmetric algorithms                                                       | No        |
+| `ENTRA_USER_ID_CLAIM`                                        | Token claim providing the stable Entra user identifier                                                              | **Yes** (required for Entra token authentication to succeed)                  | unset                           | Must be confirmed with the Entra and User Profile Service owners                                              | No        |
+| `ENTRA_REQUEST_TIMEOUT_MS`                                   | Timeout for retrieving Entra OIDC metadata and signing keys                                                         | No (defaults to `2000`)                                                       | `2000`                          | Same as local unless tuned                                                                                    | No        |
+| `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Interval for periodic background refresh of Entra OIDC metadata and signing keys                                    | No (defaults to `3600`)                                                       | `3600`                          | Same as local unless tuned                                                                                    | No        |
+| `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Minimum interval between controlled signing-key refreshes for an unknown key                                        | No (defaults to `60`)                                                         | `60`                            | Same as local unless tuned                                                                                    | No        |
+| `AUTHORIZATION_SERVICE_ID`                                   | Service identifier presented to the User Profile Service                                                            | **Yes** (required for User Profile Service authorization to succeed)          | unset                           | Must be confirmed with the User Profile Service team                                                          | No        |
+| `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | URL template (with `{entraObjectId}` placeholder) for a user's assigned roles                                       | **Yes** (required for User Profile Service authorization to succeed)          | unset                           | Must be set to the deployed User Profile Service address                                                      | No        |
+| `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | URL for retrieving Reference Data Service role definitions                                                          | **Yes** (required for User Profile Service authorization to succeed)          | unset                           | Set once the User Profile Service contract is confirmed                                                       | No        |
+| `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | Lifetime of a cached user-role lookup result                                                                        | No (defaults to `300`)                                                        | `300`                           | Agree with security reviewer before tuning                                                                    | No        |
+| `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Maximum number of cached user-role lookup results held at once                                                      | No (defaults to `1000`)                                                       | `1000`                          | Agree with security reviewer before tuning                                                                    | No        |
+| `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Lifetime of a cached role-definition lookup result                                                                  | No (defaults to `300`)                                                        | `300`                           | Agree with security reviewer before tuning                                                                    | No        |
+| `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Maximum age a stale cached role-definition result may be used during an outage                                      | No (defaults to `900`)                                                        | `900`                           | Agree with security reviewer before tuning                                                                    | No        |
+| `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | Timeout for User Profile Service requests                                                                           | No (defaults to `2000`)                                                       | `2000`                          | Same as local unless tuned                                                                                    | No        |
+| `USER_PROFILE_SERVICE_RETRY_COUNT`                           | Bounded retries for approved transient User Profile Service failures                                                | No (defaults to `1`)                                                          | `1`                             | Same as local unless tuned                                                                                    | No        |
+| `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | Delay between bounded User Profile Service retries                                                                  | No (defaults to `100`)                                                        | `100`                           | Same as local unless tuned                                                                                    | No        |
 
 Invalid mandatory configuration (e.g. an out-of-range port or a malformed URL) prevents the service from starting and produces a validation error. Secret values are never logged or included in validation errors.
 
@@ -191,9 +194,9 @@ secrets in captured logs).
 External ID access token (RS256-signed, verified against a live JWKS) and then call
 the real User Profile Service role-authorization client. This suite starts a tiny
 local stub Entra JWKS/metadata server and a tiny local stub User Profile Service,
-signs real test JWTs for read, upload (`reference-data.upload`), and no-role identities, and
-points the app at the stubs via `ENTRA_OIDC_METADATA_URL`/`ENTRA_ISSUER`/
-`ENTRA_AUDIENCE` and `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`/
+signs real test JWTs for read, upload (`reference-data.upload`), export (`reference-data.export`) and no-role identities, and
+points the app at the stubs via `ENTRA_USER_OIDC_METADATA_URL`/`ENTRA_USER_ISSUER`/
+`ENTRA_USER_AUDIENCE` (and the `ENTRA_STAFF_*` equivalents for the workforce tenant) and `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`/
 `AUTHORIZATION_ROLE_DEFINITIONS_URL` — never a global auth bypass, and actor
 identity/roles always come from the stubs' responses, never from the request
 payload.
@@ -262,7 +265,7 @@ A machine-readable [OpenAPI 3.1 contract](./openapi/openapi.yaml) is also publis
 | `GET: /health/dependencies`                                  | Safe dependency status summary (see below)                 |
 | `GET: /openapi.json`, `/openapi.yaml`                        | This service's OpenAPI 3.1 contract (JSON/YAML, see below) |
 | `GET: /api/v1/reference-data/manifest`                       | Active dataset versions and metadata (see below)           |
-| `GET: /api/v1/reference-data/vessels`, `/vessels/{id}`       | Vessel reference data (canonical/mobile)                   |
+| `GET: /api/v1/reference-data/vessels`, `/vessels/{id}`       | Vessel reference data (single enriched representation)     |
 | `GET: /api/v1/reference-data/gears`, `/gears/{id}`           | Gear reference data (canonical/mobile)                     |
 | `GET: /api/v1/reference-data/ports`, `/ports/{id}`           | Port reference data (canonical/mobile), radius search      |
 | `GET: /api/v1/reference-data/species`, `/species/{id}`       | Species reference data (canonical/mobile)                  |
@@ -465,7 +468,7 @@ All write operations and the manifest/collection read APIs require a `Bearer` to
 Entra External ID access token, validated against the tenant's OpenID Connect discovery metadata
 and published signing keys (issuer, audience, signature, expiry/not-before, and an allowlisted
 signing algorithm — never `alg: none`). The resulting actor must then hold the required capability
-(`reference-data.read` for all `GET` requests, `reference-data.upload` for data-file uploads).
+(`reference-data.read` for all `GET` requests, `reference-data.upload` for data-file uploads, `reference-data.export` for the vessel CSV export).
 The User Profile Service returns role entries in the form `{vesselId}--{roleName}` (e.g.
 `PH1234--Skipper`); the service ignores the vessel part, looks up the exact `roleName` in the role
 definitions, and grants access only if that role's `capabilityIds` include the required capability.
@@ -476,6 +479,19 @@ metadata/User Profile Service dependency all result in a rejected request
 (`401`/`403`/`503`), never a partially-trusted one. Only the Validation Module calls the concrete
 Entra and User Profile Service clients. Health and readiness endpoints remain unauthenticated by
 design (platform health-probe convention) and never expose reference data.
+
+**Two caller kinds, one authorisation model.** Tokens from the customer ("user") Entra tenant and,
+when configured, the workforce ("staff") tenant (`ENTRA_STAFF_*`) are accepted. The unverified
+`iss` claim is used only to choose which configured tenant verifies the token (exact match); that
+tenant's own issuer, audience and signing keys then verify it, so a token from one tenant can never
+be accepted under the other. The caller kind (`user`/`staff`) is set from the validating tenant, never
+from a token claim, and **staff callers are authorised by exactly the same User Profile Service
+roles and capabilities as users** — Entra app roles, groups and token claims never grant access, and
+a staff principal with no roles is denied (`403`). With the `ENTRA_STAFF_*` set unset, staff access is
+disabled and staff tokens are rejected as `401`. A partial staff set, or a staff issuer equal to the
+user issuer, fails startup. See [ADR 0003](./docs/adr/0003-workforce-tenant-authentication.md). The
+old `ENTRA_ISSUER`/`ENTRA_AUDIENCE`/`ENTRA_OIDC_METADATA_URL` names are a deprecated fallback for
+one release; `ENTRA_USER_*` wins when both are set.
 
 ### Sensitive-data redaction
 
@@ -817,7 +833,9 @@ This explicit, local-development-only command:
    committed seed file — exactly the same pipeline used for a real API upload.
 3. Persists each collection as an immutable object and only then activates the shared
    manifest (through the existing Persistence Module — never a second S3 integration
-   point), one dataset at a time, in a fixed order.
+   point), one dataset at a time, in a fixed order — `ports` first, because
+   `vessels` reference port codes that are validated against the active ports
+   dataset.
 4. Prints a safe summary (`createdDatasets`/`unchangedDatasets`/`replacedDatasets`/
    `failedDatasets`) — never complete seed content or credentials.
 
@@ -826,6 +844,11 @@ skipped (no new object or manifest revision is written); a genuinely divergent o
 at the same seed version fails safely (`409 collection_version_exists`) rather than
 being silently overwritten. Unrelated, pre-existing manifest entries (e.g. a real
 collection you uploaded manually) are always preserved.
+
+> **After pulling the vessel `administration`/`adminPort` seed change**: the committed
+> `vessels` seed content changed but kept the `local-seed-1` version, so an
+> already-bootstrapped local bucket reports `409 collection_version_exists`. Run
+> `npm run floci:reset` and then `npm run reference-data:bootstrap` once.
 
 After bootstrapping, start the service as normal — ordinary startup hydration (not
 bootstrap) reads the now-populated bucket:
@@ -900,6 +923,14 @@ test:floci`) and the end-to-end suite (`npm run test:e2e`) are deliberately **mi
   [Map statistical areas](./docs/api-reference.md#map-statistical-areas) API reference section for
   the full rationale and contract. The persistence manifest's `crs` projection still reports
   `EPSG:4326` for this dataset (a known, deferred inconsistency — see the ADR's Negative/Trade-offs).
+- **Admin UI support is partly deferred.** RD-6 (editing admin ports and vessels through the
+  service) is not implemented. Workforce (staff) access and CSV export need external platform
+  prerequisites (staff tenant values, User Profile roles granting `reference-data.export`) and the
+  [security review sign-off](./docs/security/workforce-tenant-authentication-review.md), which is
+  **pending**; staff access stays disabled until then. The CSV `RSS` column is
+  `identifiers.registrationNumber` pending data-owner confirmation (assumption A-01). See
+  [docs/deploying-to-cdp.md](./docs/deploying-to-cdp.md#11-admin-ui-support-rollout-and-rollback)
+  for rollout and rollback.
 - **No production AWS infrastructure, monitoring/alerting, or audit-retention policy** is defined
   by this repository — those are deployment-environment concerns outside a single service's scope.
 

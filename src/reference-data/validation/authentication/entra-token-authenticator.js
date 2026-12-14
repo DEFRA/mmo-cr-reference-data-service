@@ -17,6 +17,7 @@ const BEARER_PREFIX = 'Bearer '
 // onFailure hooks so every step's outcome can be logged.
 export const AUTH_STAGES = Object.freeze({
   TOKEN_EXTRACTION: 'token-extraction',
+  TENANT_SELECTION: 'tenant-selection',
   METADATA_RESOLUTION: 'metadata-resolution',
   TOKEN_VERIFICATION: 'token-verification',
   IDENTIFIER_CLAIM: 'identifier-claim'

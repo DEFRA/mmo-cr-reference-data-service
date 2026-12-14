@@ -15,7 +15,7 @@ import { createInMemoryDataStore } from '#/reference-data/in-memory-store/index.
 import { replaceCollection } from './replace-collection.js'
 import {
   loadSeedCollection as defaultLoadSeedCollection,
-  SEED_DATASET_ORDER
+  SEED_PROCESSING_ORDER
 } from './seed-loader.js'
 
 // Fixed, committed identifiers/timestamps — never generated at bootstrap time, so
@@ -154,7 +154,7 @@ export async function bootstrapLocalReferenceData({
     failedDatasets: []
   }
 
-  for (const dataset of SEED_DATASET_ORDER) {
+  for (const dataset of SEED_PROCESSING_ORDER) {
     const outcome = await processSeedDataset({
       dataset,
       loadSeedCollection,

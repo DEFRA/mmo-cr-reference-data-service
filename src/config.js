@@ -210,26 +210,56 @@ export const config = convict({
   // protected endpoint now enforces Entra token authentication at runtime (Step 05):
   // a missing/invalid value causes every authentication attempt to fail closed.
   entra: {
-    issuer: {
-      doc: 'Expected Microsoft Entra External ID token issuer (iss claim). Required before Entra authentication can be enabled.',
-      format: convictValidateOptionalUrl.name,
-      nullable: true,
-      default: null,
-      env: 'ENTRA_ISSUER'
+    // Customer (fisher) tenant. The legacy un-prefixed ENTRA_ISSUER / ENTRA_AUDIENCE /
+    // ENTRA_OIDC_METADATA_URL names are a deprecated fallback for one release: they
+    // only supply the default, so the new ENTRA_USER_* name always wins when both are set.
+    user: {
+      issuer: {
+        doc: 'Expected Microsoft Entra External ID token issuer (iss claim) for the customer (user) tenant. Required before user authentication can be enabled. Deprecated fallback: ENTRA_ISSUER.',
+        format: convictValidateOptionalUrl.name,
+        nullable: true,
+        default: process.env.ENTRA_ISSUER ?? null,
+        env: 'ENTRA_USER_ISSUER'
+      },
+      audience: {
+        doc: 'Expected API audience (aud claim) for customer (user) tenant access tokens intended for this service. Deprecated fallback: ENTRA_AUDIENCE.',
+        format: convictValidateOptionalNonEmptyString.name,
+        nullable: true,
+        default: process.env.ENTRA_AUDIENCE ?? null,
+        env: 'ENTRA_USER_AUDIENCE'
+      },
+      metadataUrl: {
+        doc: 'Customer (user) tenant OpenID Connect discovery metadata document location, used to resolve signing keys. Deprecated fallback: ENTRA_OIDC_METADATA_URL.',
+        format: convictValidateOptionalUrl.name,
+        nullable: true,
+        default: process.env.ENTRA_OIDC_METADATA_URL ?? null,
+        env: 'ENTRA_USER_OIDC_METADATA_URL'
+      }
     },
-    audience: {
-      doc: 'Expected API audience (aud claim) for Entra access tokens intended for this service.',
-      format: convictValidateOptionalNonEmptyString.name,
-      nullable: true,
-      default: null,
-      env: 'ENTRA_AUDIENCE'
-    },
-    metadataUrl: {
-      doc: 'Entra OpenID Connect discovery metadata document location, used to resolve signing keys.',
-      format: convictValidateOptionalUrl.name,
-      nullable: true,
-      default: null,
-      env: 'ENTRA_OIDC_METADATA_URL'
+    // Workforce (staff) tenant. All three values set, or none (none = staff access
+    // disabled). A partial set, or an issuer equal to the user issuer, fails startup.
+    staff: {
+      issuer: {
+        doc: 'Expected Microsoft Entra workforce (staff) tenant token issuer (iss claim). Set together with the staff audience and metadata URL, or leave all three unset to disable staff access.',
+        format: convictValidateOptionalUrl.name,
+        nullable: true,
+        default: null,
+        env: 'ENTRA_STAFF_ISSUER'
+      },
+      audience: {
+        doc: 'Expected API audience (aud claim) for workforce (staff) tenant access tokens intended for this service.',
+        format: convictValidateOptionalNonEmptyString.name,
+        nullable: true,
+        default: null,
+        env: 'ENTRA_STAFF_AUDIENCE'
+      },
+      metadataUrl: {
+        doc: 'Workforce (staff) tenant OpenID Connect discovery metadata document location, used to resolve signing keys.',
+        format: convictValidateOptionalUrl.name,
+        nullable: true,
+        default: null,
+        env: 'ENTRA_STAFF_OIDC_METADATA_URL'
+      }
     },
     allowedSigningAlgorithms: {
       doc: 'Signing algorithms accepted for Entra access tokens. Restricted to approved asymmetric algorithms only.',
@@ -333,3 +363,28 @@ export const config = convict({
 })
 
 config.validate({ allowed: 'strict' })
+
+const STAFF_TENANT_KEYS = ['issuer', 'audience', 'metadataUrl']
+
+// Fail closed at startup on an unusable staff tenant configuration: the staff set is
+// all-or-none, and the two tenants must never share an issuer (the issuer selects
+// the tenant's verifier, so a shared issuer would make the tenant ambiguous).
+function assertValidStaffTenantConfiguration() {
+  const configured = STAFF_TENANT_KEYS.filter(
+    (key) => config.get(`entra.staff.${key}`) !== null
+  )
+  if (configured.length > 0 && configured.length < STAFF_TENANT_KEYS.length) {
+    throw new Error(
+      'Staff Entra configuration is partial: ENTRA_STAFF_ISSUER, ENTRA_STAFF_AUDIENCE and ENTRA_STAFF_OIDC_METADATA_URL must all be set, or all be unset.'
+    )
+  }
+
+  const staffIssuer = config.get('entra.staff.issuer')
+  if (staffIssuer !== null && staffIssuer === config.get('entra.user.issuer')) {
+    throw new Error(
+      'ENTRA_STAFF_ISSUER must differ from ENTRA_USER_ISSUER: each caller kind requires its own issuer.'
+    )
+  }
+}
+
+assertValidStaffTenantConfiguration()

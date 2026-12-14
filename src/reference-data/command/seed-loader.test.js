@@ -6,6 +6,7 @@ import {
   getSeedFilePath,
   loadSeedCollection,
   SEED_DATASET_ORDER,
+  SEED_PROCESSING_ORDER,
   SEED_DIRECTORY_URL
 } from './seed-loader.js'
 import { DATASETS } from '#/common/domain/datasets.js'
@@ -24,6 +25,16 @@ describe('#SEED_DATASET_ORDER', () => {
 
   test('never includes the derived map-ports dataset', () => {
     expect(SEED_DATASET_ORDER).not.toContain(DATASETS.MAP_PORTS)
+  })
+
+  test('publishes ports before vessels and covers every seeded dataset once', () => {
+    expect(SEED_PROCESSING_ORDER[0]).toBe(DATASETS.PORTS)
+    expect(SEED_PROCESSING_ORDER.indexOf(DATASETS.PORTS)).toBeLessThan(
+      SEED_PROCESSING_ORDER.indexOf(DATASETS.VESSELS)
+    )
+    expect([...SEED_PROCESSING_ORDER].sort()).toEqual(
+      [...SEED_DATASET_ORDER].sort()
+    )
   })
 })
 

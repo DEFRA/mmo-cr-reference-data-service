@@ -53,10 +53,30 @@ function getRawRecords(collection, config) {
 // prepareRecords enrichment (e.g. denormalised search fields) is for internal
 // filter/search/sort matching only; output must always reflect the original raw
 // record, in every view, so internal fields never leak into API responses.
-function getPreparedRecords(rawRecords, collection, config) {
+function getPreparedRecords(rawRecords, collection, config, related) {
   return config.prepareRecords
-    ? config.prepareRecords(rawRecords, collection)
+    ? config.prepareRecords(rawRecords, collection, related)
     : rawRecords
+}
+
+// Active snapshots of the config's related datasets, read from the store only; an
+// unloaded dataset is simply absent (callers degrade, e.g. unresolved names are null).
+function loadRelatedCollections(store, config) {
+  return Object.fromEntries(
+    config.relatedDatasets.map((dataset) => [
+      dataset,
+      store.getCollection(dataset)
+    ])
+  )
+}
+
+// Valid-format requested ids that are not in the dataset at all (inactive records
+// are present, just filtered out), in request order.
+function findUnresolvedIds(parsedRequest, rawByGuid, config) {
+  if (!config.reportUnresolvedIds || !parsedRequest.ids) {
+    return undefined
+  }
+  return parsedRequest.ids.filter((id) => !rawByGuid.has(id))
 }
 
 function buildRawRecordLookup(rawRecords, config) {
@@ -67,16 +87,20 @@ function buildProjectionContext(
   collection,
   config,
   parsedRequest,
-  projectionContext
+  projectionContext,
+  related
 ) {
   return {
-    ...(config.buildContext ? config.buildContext(collection) : {}),
+    ...(config.buildContext ? config.buildContext(collection, related) : {}),
     ...projectionContext,
     ...parsedRequest.customFilterValues
   }
 }
 
 function projectRecord(record, config, view, context) {
+  if (config.recordProjector) {
+    return config.recordProjector(record, context)
+  }
   if (view !== REPRESENTATIONS.MOBILE) {
     return record
   }
@@ -122,15 +146,17 @@ function queryCollection(
   const startedAt = Date.now()
   const { collection, metadata } = loadSnapshot(store, config.dataset)
   const parsedRequest = parseCollectionQuery(config, rawQuery)
+  const related = loadRelatedCollections(store, config)
   const rawRecords = getRawRecords(collection, config)
-  const records = getPreparedRecords(rawRecords, collection, config)
+  const records = getPreparedRecords(rawRecords, collection, config, related)
   const rawByGuid = buildRawRecordLookup(rawRecords, config)
   const result = runCollectionQuery({ config, records, parsedRequest })
   const context = buildProjectionContext(
     collection,
     config,
     parsedRequest,
-    projectionContext
+    projectionContext,
+    related
   )
 
   logQueryCompleted(logger, {
@@ -152,6 +178,7 @@ function queryCollection(
     offset: result.offset,
     limit: result.limit,
     isFullCollectionRequest: result.isFullCollectionRequest,
+    unresolvedIds: findUnresolvedIds(parsedRequest, rawByGuid, config),
     items: result.items.map((record) =>
       projectRecord(
         rawByGuid.get(config.getGuid(record)),
@@ -161,6 +188,60 @@ function queryCollection(
       )
     )
   }
+}
+
+// Export read path: every match (offset/limit are ignored), projected lazily so a
+// caller can stream rows without materialising a second, projected copy.
+function queryAllMatches(
+  store,
+  logger,
+  config,
+  rawQuery,
+  projectionContext = {}
+) {
+  const startedAt = Date.now()
+  const { collection } = loadSnapshot(store, config.dataset)
+  const filterQuery = { ...rawQuery }
+  delete filterQuery.offset
+  delete filterQuery.limit
+  const parsedRequest = {
+    ...parseCollectionQuery(config, filterQuery),
+    isFullCollectionRequest: true
+  }
+  const related = loadRelatedCollections(store, config)
+  const rawRecords = getRawRecords(collection, config)
+  const records = getPreparedRecords(rawRecords, collection, config, related)
+  const rawByGuid = buildRawRecordLookup(rawRecords, config)
+  const result = runCollectionQuery({ config, records, parsedRequest })
+  const context = buildProjectionContext(
+    collection,
+    config,
+    parsedRequest,
+    projectionContext,
+    related
+  )
+
+  logQueryCompleted(logger, {
+    dataset: config.dataset,
+    view: 'export',
+    filtered: true,
+    resultCount: result.items.length,
+    totalCount: result.totalCount,
+    durationMs: Date.now() - startedAt
+  })
+
+  function* projectLazily() {
+    for (const record of result.items) {
+      yield projectRecord(
+        rawByGuid.get(config.getGuid(record)),
+        config,
+        parsedRequest.view,
+        context
+      )
+    }
+  }
+
+  return { totalCount: result.totalCount, records: projectLazily() }
 }
 
 function getItemById(
@@ -188,7 +269,8 @@ function getItemById(
     collection,
     config,
     parsedRequest,
-    projectionContext
+    projectionContext,
+    loadRelatedCollections(store, config)
   )
 
   logQueryCompleted(logger, {
@@ -217,6 +299,8 @@ export function createCollectionQueryService({ store, logger = NOOP_LOGGER }) {
   return {
     queryCollection: (config, rawQuery, projectionContext) =>
       queryCollection(store, logger, config, rawQuery, projectionContext),
+    queryAllMatches: (config, rawQuery, projectionContext) =>
+      queryAllMatches(store, logger, config, rawQuery, projectionContext),
     getItemById: (config, id, rawQuery, projectionContext) =>
       getItemById(store, logger, config, id, rawQuery, projectionContext)
   }
