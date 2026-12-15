@@ -24,6 +24,7 @@ from the committed local seed data under
 - [12. Validation-only upload](#12-validation-only-upload)
 - [13. Atomic collection replacement](#13-atomic-collection-replacement)
 - [14. Error-path checks](#14-error-path-checks)
+- [14a. Staff (workforce) tenant checks](#14a-staff-workforce-tenant-checks)
 - [15. Shut everything down](#15-shut-everything-down)
 
 ## 1. Start the service
@@ -54,31 +55,51 @@ Copy [.env.sample](../.env.sample) to `.env` at the repository root, then change
 below — everything else in `.env.sample` already matches Floci/local defaults and doesn't need to
 change:
 
-| Variable                                                                                                  | `.env.sample` value             | Change to (manual testing)        | Why                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AWS_ACCESS_KEY_ID`                                                                                       | `required`                      | `test`                            | Floci accepts any static credential; `test` matches [compose/aws.env](../compose/aws.env)                                                                                            |
-| `AWS_SECRET_ACCESS_KEY`                                                                                   | `required`                      | `test`                            | Same as above                                                                                                                                                                        |
-| `ENTRA_USER_ISSUER`, `ENTRA_USER_AUDIENCE`, `ENTRA_USER_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`         | _(empty)_                       | values printed by the stub script | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                         |
-| `AUTHORIZATION_SERVICE_ID`, `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`, `AUTHORIZATION_ROLE_DEFINITIONS_URL` | _(empty)_                       | values printed by the stub script | Must point at the local User Profile Service stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authorization check fails closed (503) |
-| `AWS_ENDPOINT_URL`                                                                                        | `http://localhost:4566`         | _(no change)_                     | Matches Floci's exposed port in [compose.yml](../compose.yml)                                                                                                                        |
-| `S3_FORCE_PATH_STYLE`                                                                                     | `true`                          | _(no change)_                     | Required by Floci                                                                                                                                                                    |
-| `AWS_REGION`                                                                                              | `eu-west-2`                     | _(no change)_                     | Matches `compose/aws.env`                                                                                                                                                            |
-| `REFERENCE_DATA_BUCKET`                                                                                   | `mmo-cr-reference-data-service` | _(no change)_                     | Matches the default the `floci:*`/bootstrap scripts use                                                                                                                              |
-| `PORT` / `HOST`                                                                                           | `3001` / `0.0.0.0`              | _(no change)_                     | Matches `npm run dev` and the `$BASE_URL` used throughout this document                                                                                                              |
-| Everything else                                                                                           | defaults                        | _(no change)_                     | `LOG_*`, `REFERENCE_DATA_REFRESH_*`, `HEALTH_*`, `METRICS_ENABLED`, `AUDIT_ENABLED` are all fine as-is                                                                               |
+| Variable                                                                                                  | `.env.sample` value             | Change to (manual testing)                   | Why                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWS_ACCESS_KEY_ID`                                                                                       | `required`                      | `test`                                       | Floci accepts any static credential; `test` matches [compose/aws.env](../compose/aws.env)                                                                                                                                                                                     |
+| `AWS_SECRET_ACCESS_KEY`                                                                                   | `required`                      | `test`                                       | Same as above                                                                                                                                                                                                                                                                 |
+| `ENTRA_USER_ISSUER`, `ENTRA_USER_AUDIENCE`, `ENTRA_USER_OIDC_METADATA_URL`, `ENTRA_USER_ID_CLAIM`         | _(empty)_                       | values printed by the stub script            | Must match the local Entra OIDC stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authenticated request fails                                                                                                                  |
+| `ENTRA_STAFF_ISSUER`, `ENTRA_STAFF_AUDIENCE`, `ENTRA_STAFF_OIDC_METADATA_URL`                             | _(empty)_                       | values printed by the stub script (optional) | The workforce (staff) tenant used by the Admin UI. All three or none: with none set, staff access is disabled and staff tokens get `401`; a partial set, or an issuer equal to `ENTRA_USER_ISSUER`, fails startup. Required to run [§14a](#14a-staff-workforce-tenant-checks) |
+| `AUTHORIZATION_SERVICE_ID`, `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`, `AUTHORIZATION_ROLE_DEFINITIONS_URL` | _(empty)_                       | values printed by the stub script            | Must point at the local User Profile Service stub from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes), or every authorization check fails closed (503)                                                                                          |
+| `AWS_ENDPOINT_URL`                                                                                        | `http://localhost:4566`         | _(no change)_                                | Matches Floci's exposed port in [compose.yml](../compose.yml)                                                                                                                                                                                                                 |
+| `S3_FORCE_PATH_STYLE`                                                                                     | `true`                          | _(no change)_                                | Required by Floci                                                                                                                                                                                                                                                             |
+| `AWS_REGION`                                                                                              | `eu-west-2`                     | _(no change)_                                | Matches `compose/aws.env`                                                                                                                                                                                                                                                     |
+| `REFERENCE_DATA_BUCKET`                                                                                   | `mmo-cr-reference-data-service` | _(no change)_                                | Matches the default the `floci:*`/bootstrap scripts use                                                                                                                                                                                                                       |
+| `PORT` / `HOST`                                                                                           | `3001` / `0.0.0.0`              | _(no change)_                                | Matches `npm run dev` and the `$BASE_URL` used throughout this document                                                                                                                                                                                                       |
+| Everything else                                                                                           | defaults                        | _(no change)_                                | `LOG_*`, `REFERENCE_DATA_REFRESH_*`, `HEALTH_*`, `METRICS_ENABLED`, `AUDIT_ENABLED` are all fine as-is                                                                                                                                                                        |
 
 `node --env-file-if-exists=.env` (used by `npm run dev`/`server:watch`) picks up `.env`
 automatically — no extra flag or export needed once it's in place.
 
 ## 2. Start a local authentication stub (required for authenticated routes)
 
-Every route except `/health*` requires a `Bearer` token issued by Microsoft Entra External ID and
-validated against the real Entra OIDC discovery/JWKS endpoint, plus a role granted by the real
-User Profile Service (`/user-roles`/`/role-definitions`) — there is no built-in auth bypass. For
-manual local testing, run the committed companion script, which starts both stub servers (serving
-the same real contracts [`src/e2e/reference-data-service.e2e.test.js`](../src/e2e/reference-data-service.e2e.test.js)
-exercises), signs three real RS256 JWTs for a reader/writer/no-permission identity, and prints the
-exact `export` lines needed:
+Every route except `/health*` requires a `Bearer` token from a trusted Microsoft Entra tenant —
+the customer (user) tenant, or the workforce (staff) tenant used by the Admin UI when configured —
+validated against that tenant's real OIDC discovery/JWKS endpoint, plus a role granted by the real
+User Profile Service (`/user-roles`/`/role-definitions`) — there is no built-in auth bypass. Staff
+and users are authorised by exactly the same roles and capabilities. For manual local testing, run
+the committed companion script, which starts three stub servers (a user-tenant OIDC stub, a
+separate staff-tenant OIDC stub with its own issuer, audience and signing key, and a User Profile
+Service stub serving the same real contracts
+[`src/e2e/reference-data-service.e2e.test.js`](../src/e2e/reference-data-service.e2e.test.js)
+exercises), signs real RS256 JWTs for the identities below, and prints the exact `export` lines
+needed:
+
+| Token                        | Tenant | Identity (`oid`) | Capabilities                              |
+| ---------------------------- | ------ | ---------------- | ----------------------------------------- |
+| `READ_TOKEN`                 | user   | `local-reader`   | `reference-data.read`                     |
+| `WRITE_TOKEN`                | user   | `local-writer`   | `reference-data.read`, `.upload`          |
+| `EXPORT_TOKEN`               | user   | `local-exporter` | `reference-data.read`, `.export`          |
+| `NO_PERMISSION_TOKEN`        | user   | `local-none`     | none (valid token, no roles)              |
+| `STAFF_READ_TOKEN`           | staff  | `staff-reader`   | `reference-data.read` (`admin--Observer`) |
+| `STAFF_EXPORT_TOKEN`         | staff  | `staff-exporter` | `reference-data.read`, `.export`          |
+| `STAFF_NO_ROLES_TOKEN`       | staff  | `staff-none`     | none (valid token, no roles)              |
+| `STAFF_WRONG_AUDIENCE_TOKEN` | staff  | `staff-reader`   | rejected: audience is the user tenant's   |
+| `UNKNOWN_ISSUER_TOKEN`       | rogue  | `staff-reader`   | rejected: issuer is not a trusted tenant  |
+
+Staff have no vessel, so their User Profile Service role entries use a placeholder vessel part
+(`admin--Observer`); the service ignores it.
 
 ```bash
 # 2a. In a separate terminal: start both stub servers and print the exports below
@@ -91,15 +112,18 @@ export ENTRA_USER_ISSUER=https://login.example.com/manual-testing-tenant/v2.0
 export ENTRA_USER_AUDIENCE=api://manual-testing-reference-data-service
 export ENTRA_USER_OIDC_METADATA_URL=http://localhost:4598/.well-known/openid-configuration
 export ENTRA_USER_ID_CLAIM=oid
+export ENTRA_STAFF_ISSUER=https://staff.example.com/manual-testing-staff-tenant/v2.0
+export ENTRA_STAFF_AUDIENCE=api://manual-testing-reference-data-service-staff
+export ENTRA_STAFF_OIDC_METADATA_URL=http://localhost:4597/.well-known/openid-configuration
 export AUTHORIZATION_SERVICE_ID=reference-data-service
 export AUTHORIZATION_USER_ROLES_URL_TEMPLATE=http://localhost:4599/user-roles/{entraObjectId}
 export AUTHORIZATION_ROLE_DEFINITIONS_URL=http://localhost:4599/role-definitions
 npm run dev
 ```
 
-The script also prints `READ_TOKEN`/`WRITE_TOKEN`/`EXPORT_TOKEN`/`NO_PERMISSION_TOKEN` exports (real signed
-JWTs, not opaque strings) and a `BASE_URL` export — paste those into the same terminal used for
-the `curl` commands below:
+The script also prints the token exports from the table above (real signed JWTs, not opaque
+strings) and a `BASE_URL` export — paste those into the same terminal used for the `curl` commands
+below:
 
 ```bash
 # (copied from the script's output — yours will differ on every run)
@@ -107,6 +131,11 @@ export READ_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export WRITE_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export EXPORT_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export NO_PERMISSION_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export STAFF_READ_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export STAFF_EXPORT_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export STAFF_NO_ROLES_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export STAFF_WRONG_AUDIENCE_TOKEN=eyJhbGciOiJSUzI1NiIs...
+export UNKNOWN_ISSUER_TOKEN=eyJhbGciOiJSUzI1NiIs...
 export BASE_URL=http://localhost:3001
 ```
 
@@ -168,11 +197,12 @@ curl -s -D - -o /dev/null "$BASE_URL/api/v1/reference-data/manifest" \
 ```bash
 VESSEL_ID=00000000-0000-4000-8000-000000000011
 
-# Collection, default view
+# Collection (one enriched representation: stored fields plus derived pln, cfr, displayName
+# and adminPort.name — adminPort.name is null when the code is not in the ports dataset)
 curl -s "$BASE_URL/api/v1/reference-data/vessels" \
-  -H "Authorization: Bearer $READ_TOKEN" | jq
+  -H "Authorization: Bearer $READ_TOKEN" | jq '.items[] | {name, pln, cfr, displayName, administration, adminPort}'
 
-# Item (view is ignored on vessels: both calls return the same enriched record)
+# Item (view is accepted but ignored on vessels: both calls return the same enriched record)
 curl -s "$BASE_URL/api/v1/reference-data/vessels/$VESSEL_ID" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/vessels/$VESSEL_ID?view=mobile" \
@@ -201,15 +231,20 @@ curl -s "$BASE_URL/api/v1/reference-data/vessels?offset=0&limit=1" \
 # Admin UI filters and sorts (repeatable administration/status; AND across parameters)
 curl -s "$BASE_URL/api/v1/reference-data/vessels?administration=Wales&administration=Scotland&status=active&sort=-pln&limit=10" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
-curl -s "$BASE_URL/api/v1/reference-data/vessels?status=inactive&adminPort=plym&limit=10" \
+curl -s "$BASE_URL/api/v1/reference-data/vessels?status=inactive&adminPort=padstow&limit=10" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
+curl -s "$BASE_URL/api/v1/reference-data/vessels?pln=ph1234&name=achil" \
+  -H "Authorization: Bearer $READ_TOKEN" | jq '{total}'
 
 # Resolve ids; unknown valid GUIDs are listed in "unresolvedIds"
 curl -s "$BASE_URL/api/v1/reference-data/vessels?ids=$VESSEL_ID,99999999-9999-4999-8999-999999999999" \
   -H "Authorization: Bearer $READ_TOKEN" | jq '{total, unresolvedIds}'
 
 # CSV export (needs reference-data.export; the same filters/sort as the JSON query;
-# offset/limit are ignored and every match is exported)
+# offset/limit are ignored and every match is exported). Expect 200, `content-type: text/csv`,
+# `content-disposition: attachment; filename="vessels-<YYYY-MM-DD>.csv"`, `cache-control: no-store`
+# (no ETag) and this header row:
+#   Vessel,PLN,RSS,Administration,Admin port,Port code,CFR number,Status
 curl -s -D - "$BASE_URL/api/v1/reference-data/vessels?format=csv&status=inactive&sort=name" \
   -H "Authorization: Bearer $EXPORT_TOKEN"
 
@@ -233,7 +268,7 @@ GEAR_ID=00000000-0000-4000-8000-000000000025
 curl -s "$BASE_URL/api/v1/reference-data/gears" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 
-# Item (view is ignored on vessels: both calls return the same enriched record)
+# Item (canonical and mobile views)
 curl -s "$BASE_URL/api/v1/reference-data/gears/$GEAR_ID" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 curl -s "$BASE_URL/api/v1/reference-data/gears/$GEAR_ID?view=mobile" \
@@ -378,6 +413,31 @@ curl -s -X PUT "$BASE_URL/api/v1/reference-data/ports?validateOnly=true" \
   -F "schemaVersion=1.0" \
   -F "version=manual-test-1" | jq
 
+# Vessels: administration must be one of England, Wales, Scotland, Northern Ireland, Isle of Man,
+# and adminPort.code (when set) must be an active code in the ports dataset. Use the seed's
+# collection version (local-seed-1 -> manual-test-1) so only the rule under test fails.
+jq '.version = "manual-test-1"' resources/reference-data/seed/vessels.json > /tmp/vessels-upload.json
+curl -s -X PUT "$BASE_URL/api/v1/reference-data/vessels?validateOnly=true" \
+  -H "Authorization: Bearer $WRITE_TOKEN" \
+  -F "file=@/tmp/vessels-upload.json;type=application/json" \
+  -F "schemaVersion=1.0" -F "version=manual-test-1" | jq   # expect 200 "valid": true
+
+# 422 schema_validation_failed — details[].code "invalid_enum_value" (administration "Jersey")
+jq '.version = "manual-test-1" | .items[0].administration = "Jersey"' \
+  resources/reference-data/seed/vessels.json > /tmp/vessels-bad-administration.json
+curl -s -X PUT "$BASE_URL/api/v1/reference-data/vessels?validateOnly=true" \
+  -H "Authorization: Bearer $WRITE_TOKEN" \
+  -F "file=@/tmp/vessels-bad-administration.json;type=application/json" \
+  -F "schemaVersion=1.0" -F "version=manual-test-1" | jq
+
+# 422 business_validation_failed — details[].code "unknown_port_code" (adminPort.code not in ports)
+jq '.version = "manual-test-1" | .items[0].adminPort.code = "GBXXX"' \
+  resources/reference-data/seed/vessels.json > /tmp/vessels-bad-port.json
+curl -s -X PUT "$BASE_URL/api/v1/reference-data/vessels?validateOnly=true" \
+  -H "Authorization: Bearer $WRITE_TOKEN" \
+  -F "file=@/tmp/vessels-bad-port.json;type=application/json" \
+  -F "schemaVersion=1.0" -F "version=manual-test-1" | jq
+
 # map-ports can never be uploaded — expect 400 invalid_request
 curl -s -X PUT "$BASE_URL/api/v1/reference-data/map-ports?validateOnly=true" \
   -H "Authorization: Bearer $WRITE_TOKEN" \
@@ -437,6 +497,12 @@ curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessel
 curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels" \
   -H "Authorization: Bearer $NO_PERMISSION_TOKEN"
 
+# 403 — read-only token on the CSV export; 400 — unsupported export format
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=csv" \
+  -H "Authorization: Bearer $READ_TOKEN"
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=xml" \
+  -H "Authorization: Bearer $EXPORT_TOKEN"
+
 # 404 — unknown GUID
 curl -s "$BASE_URL/api/v1/reference-data/vessels/00000000-0000-4000-8000-00000000ffff" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
@@ -470,6 +536,53 @@ curl -s "$BASE_URL/api/v1/reference-data/map/ports?code=GBPLY" \
 curl -s "$BASE_URL/api/v1/reference-data/map/statistical-areas?bbox=-6,49,-3,51" \
   -H "Authorization: Bearer $READ_TOKEN" | jq
 ```
+
+## 14a. Staff (workforce) tenant checks
+
+Needs the `ENTRA_STAFF_*` exports from [§2](#2-start-a-local-authentication-stub-required-for-authenticated-routes).
+The Admin UI calls with a workforce-tenant token; staff are authorised by the same User Profile
+Service roles as users, and the caller kind is set from the validating tenant, never from a claim.
+
+```bash
+# 200 — staff token, role admin--Observer grants reference-data.read
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels" \
+  -H "Authorization: Bearer $STAFF_READ_TOKEN"
+
+# 200 — staff with the Exporter role can export; 403 — staff without it cannot
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=csv" \
+  -H "Authorization: Bearer $STAFF_EXPORT_TOKEN"
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels?format=csv" \
+  -H "Authorization: Bearer $STAFF_READ_TOKEN"
+
+# 403 — a valid staff token for a principal with no roles
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels" \
+  -H "Authorization: Bearer $STAFF_NO_ROLES_TOKEN"
+
+# 401 — right tenant, wrong audience
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels" \
+  -H "Authorization: Bearer $STAFF_WRONG_AUDIENCE_TOKEN"
+
+# 401 — issuer is not a trusted tenant
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL/api/v1/reference-data/vessels" \
+  -H "Authorization: Bearer $UNKNOWN_ISSUER_TOKEN"
+```
+
+Startup checks (each command must fail immediately with the message shown):
+
+```bash
+# Partial staff set (only the issuer) — fails startup
+ENTRA_STAFF_ISSUER=https://staff.example.com/t/v2.0 node -e "import('./src/config.js')" 2>&1 | grep -m1 "Error:"
+# -> Staff Entra configuration is partial: ENTRA_STAFF_ISSUER, ENTRA_STAFF_AUDIENCE and ENTRA_STAFF_OIDC_METADATA_URL must all be set, or all be unset.
+
+# Staff issuer equal to the user issuer — fails startup
+ENTRA_USER_ISSUER=https://x.example.com/t/v2.0 ENTRA_STAFF_ISSUER=https://x.example.com/t/v2.0 \
+  ENTRA_STAFF_AUDIENCE=a ENTRA_STAFF_OIDC_METADATA_URL=http://localhost:1/x \
+  node -e "import('./src/config.js')" 2>&1 | grep -m1 "Error:"
+# -> ENTRA_STAFF_ISSUER must differ from ENTRA_USER_ISSUER: each caller kind requires its own issuer.
+```
+
+To confirm staff access is disabled when unconfigured, restart the app **without** the three
+`ENTRA_STAFF_*` exports: `$STAFF_READ_TOKEN` then returns `401`.
 
 ## 15. Shut everything down
 

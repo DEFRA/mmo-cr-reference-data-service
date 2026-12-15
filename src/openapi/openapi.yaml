@@ -211,6 +211,15 @@ paths:
     get:
       operationId: listVessels
       summary: List/search vessels
+      description: |
+        Returns a page of vessels (JSON). Filters combine with AND across parameters;
+        a repeatable parameter (`administration`, `status`) combines its values with OR.
+        Requires `reference-data.read`.
+
+        With `format=csv` the same filters and sort export **every** matching vessel as
+        a CSV file (`offset`/`limit` ignored). This requires `reference-data.export`:
+        a caller holding only `reference-data.read` receives `403 forbidden`, and any
+        `format` value other than `csv` receives `400`.
       tags: [Vessels]
       parameters:
         - $ref: '#/components/parameters/VesselViewParam'
@@ -813,6 +822,12 @@ paths:
           it from a fresh `GET /manifest` response, not from a `GET` collection
           response).
 
+        For `vessels`, `administration` must be one of England, Wales, Scotland,
+        Northern Ireland, Isle of Man (`422 schema_validation_failed`, issue code
+        `invalid_enum_value`), and a non-null `adminPort.code` must match an active
+        port code in the current ports dataset (`422 business_validation_failed`,
+        issue code `unknown_port_code`).
+
         `map-ports` can never be uploaded; an unsupported `{dataset}` path value is
         rejected by route-level validation (see the documented discrepancy in the
         top-level `info.description` of this specification).
@@ -877,11 +892,22 @@ components:
       scheme: bearer
       description: >-
         `Authorization: Bearer <token>`, validated by the Authentication Service
-        integration. Authentication fails closed: missing/invalid/expired token →
-        `401 unauthorized`; valid token lacking the required permission →
-        `403 forbidden`; Authentication Service unavailable →
+        integration. Two Microsoft Entra tenants are trusted: the customer (user)
+        tenant and, when configured, the workforce (staff) tenant used by the Admin UI.
+        The token's `iss` claim selects the tenant (exact match); that tenant's own
+        issuer, audience and signing keys then verify the token, so a token from one
+        tenant is never accepted under the other. The caller kind (user or staff) is
+        set from the validating tenant, never from a token claim. Staff and users are
+        authorised by exactly the same roles and capabilities, resolved from the User
+        Profile Service. Authentication fails closed: missing/invalid/expired token,
+        wrong audience, or an issuer that is not a trusted tenant (including a staff
+        token when the staff tenant is not configured) → `401 unauthorized`; valid
+        token whose principal lacks the required capability, or has no roles →
+        `403 forbidden`; Authentication Service or User Profile Service unavailable →
         `503 authentication_service_unavailable`. Read routes require
-        `reference-data.read`; the upload route requires `reference-data.upload`; the vessel CSV export (`format=csv`) requires `reference-data.export`.
+        `reference-data.read`; the upload route requires `reference-data.upload`; the
+        vessel CSV export (`format=csv`) requires `reference-data.export` (in addition
+        to being authenticated, `reference-data.read` alone returns `403`).
         Health/readiness/dependency-status routes never require authentication.
 
   parameters:
@@ -970,12 +996,12 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     Unauthorized:
-      description: Missing, invalid, or expired token (`unauthorized`).
+      description: Missing, invalid, or expired token, wrong audience, or an issuer that is not a trusted tenant (`unauthorized`).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     Forbidden:
-      description: Authenticated but missing the required permission (`forbidden`).
+      description: Authenticated but the principal lacks the required capability, or has no roles (`forbidden`). For `GET /vessels?format=csv` this means the caller lacks `reference-data.export`.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
@@ -1000,7 +1026,12 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     UnprocessableEntity:
-      description: Structural or business validation failed (`schema_validation_failed`, `business_validation_failed`).
+      description: >-
+        Structural or business validation failed (`schema_validation_failed`,
+        `business_validation_failed`). The `details[].code` values include, for vessels,
+        `invalid_enum_value` (`administration` is not one of England, Wales, Scotland,
+        Northern Ireland, Isle of Man) and `unknown_port_code` (`adminPort.code` is not
+        an active code in the ports dataset).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
