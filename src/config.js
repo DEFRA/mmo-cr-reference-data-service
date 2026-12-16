@@ -259,6 +259,13 @@ export const config = convict({
         nullable: true,
         default: null,
         env: 'ENTRA_STAFF_OIDC_METADATA_URL'
+      },
+      rolesClaim: {
+        doc: 'Name of the staff (admin) token claim carrying the caller roles. Staff roles are taken from the validated access token instead of the User Profile Service.',
+        format: convictValidateOptionalNonEmptyString.name,
+        nullable: true,
+        default: 'roles',
+        env: 'ENTRA_STAFF_ROLES_CLAIM'
       }
     },
     allowedSigningAlgorithms: {

@@ -35,6 +35,8 @@ export async function requireReadAccess(
   const actor = requireAuthenticatedActor(outcome)
   await roleAuthorizationService.authorizeRole({
     actorId: actor.actorId,
+    actorKind: actor.kind,
+    tokenRoles: actor.tokenRoles,
     requiredCapability: PERMISSIONS.REFERENCE_DATA_READ,
     correlationId
   })

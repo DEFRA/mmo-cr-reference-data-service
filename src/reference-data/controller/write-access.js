@@ -29,6 +29,8 @@ export async function requireWriteAccess(
   const actor = requireAuthenticatedActor(outcome)
   await roleAuthorizationService.authorizeRole({
     actorId: actor.actorId,
+    actorKind: actor.kind,
+    tokenRoles: actor.tokenRoles,
     requiredCapability: PERMISSIONS.REFERENCE_DATA_UPLOAD,
     correlationId
   })

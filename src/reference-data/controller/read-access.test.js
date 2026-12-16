@@ -70,10 +70,15 @@ describe('#requireReadAccess', () => {
     ).rejects.toMatchObject({ code: 'forbidden' })
   })
 
-  test('authorises a staff actor through the same role check and keeps its caller kind', async () => {
+  test('authorises a staff actor with its token roles and keeps its caller kind', async () => {
     const authenticate = vi.fn().mockResolvedValue({
       authenticated: true,
-      actor: { actorId: 'staff-1', permissions: [], kind: 'staff' }
+      actor: {
+        actorId: 'staff-1',
+        permissions: [],
+        kind: 'staff',
+        tokenRoles: ['Admin']
+      }
     })
     const authorizeRole = vi.fn().mockResolvedValue({ authorised: true })
 
@@ -84,6 +89,8 @@ describe('#requireReadAccess', () => {
 
     expect(authorizeRole).toHaveBeenCalledWith({
       actorId: 'staff-1',
+      actorKind: 'staff',
+      tokenRoles: ['Admin'],
       requiredCapability: 'reference-data.read',
       correlationId: 'corr-1'
     })

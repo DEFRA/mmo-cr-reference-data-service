@@ -8,10 +8,13 @@
 // vessel part is ignored; only `roleName` is looked up in the role-definitions
 // catalogue, and access is granted when that role's capabilityIds include the
 // required capability (`reference-data.read`, `reference-data.upload` or `reference-data.export`).
-// It never trusts role claims from the token or caller input — every role comes
-// from a freshly resolved or still-valid cached User Profile Service response.
+// It never trusts role claims from caller input. The only role source taken from a
+// token is the staff (admin) tenant's validated access token (`actorKind: 'staff'`
+// with `tokenRoles`, plain role names); every other role comes from a freshly
+// resolved or still-valid cached User Profile Service response.
 
 import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
+import { CALLER_KINDS } from '#/common/contracts/authentication-client.js'
 import {
   recordCounter,
   METRIC_NAMES
@@ -24,6 +27,7 @@ const ROLE_ENTRY_SEPARATOR = '--'
 export const AUTHORIZATION_STAGES = Object.freeze({
   ROLE_DEFINITIONS: 'role-definitions',
   USER_ROLES: 'user-roles',
+  TOKEN_ROLE_VALIDATION: 'token-role-validation',
   CAPABILITY_CHECK: 'capability-check'
 })
 
@@ -45,6 +49,50 @@ function holdsCapability(roles, definitionsByRoleId, requiredCapability) {
       (definitionsByRoleId.get(roleName) ?? []).includes(requiredCapability)
     )
   })
+}
+
+// Staff (admin) roles come from the validated access token (plain role names);
+// the User Profile Service is never consulted for them. Only role counts are
+// reported, never role names. A token with no role in the catalogue is denied.
+function holdsTokenRoleCapability({
+  tokenRoles = [],
+  definitionsByRoleId,
+  requiredCapability,
+  correlationId,
+  reportFailure,
+  reportSuccess
+}) {
+  reportSuccess(AUTHORIZATION_STAGES.USER_ROLES, correlationId, {
+    source: 'token',
+    roleCount: tokenRoles.length
+  })
+  const recognisedRoles = tokenRoles.filter((roleName) =>
+    definitionsByRoleId.has(roleName)
+  )
+  const roleCounts = {
+    roleCount: tokenRoles.length,
+    recognisedRoleCount: recognisedRoles.length
+  }
+  if (recognisedRoles.length === 0) {
+    reportFailure(
+      AUTHORIZATION_STAGES.TOKEN_ROLE_VALIDATION,
+      SERVICE_ERROR_CODES.FORBIDDEN,
+      correlationId,
+      'no-recognised-role',
+      { requiredCapability, ...roleCounts }
+    )
+    raiseAuthorizationError(
+      SERVICE_ERROR_CODES.FORBIDDEN,
+      'The actor does not hold the required capability.'
+    )
+  }
+  reportSuccess(AUTHORIZATION_STAGES.TOKEN_ROLE_VALIDATION, correlationId, {
+    requiredCapability,
+    ...roleCounts
+  })
+  return recognisedRoles.some((roleName) =>
+    definitionsByRoleId.get(roleName).includes(requiredCapability)
+  )
 }
 
 function raiseAuthorizationError(code, message) {
@@ -192,6 +240,53 @@ function createReporters({ onFailure, onSuccess }) {
   }
 }
 
+function assertActorAndCapability({
+  actorId,
+  requiredCapability,
+  correlationId,
+  reportFailure
+}) {
+  if (actorId && requiredCapability) {
+    return
+  }
+  reportFailure(
+    AUTHORIZATION_STAGES.CAPABILITY_CHECK,
+    SERVICE_ERROR_CODES.FORBIDDEN,
+    correlationId,
+    'missing-actor-or-capability',
+    { requiredCapability }
+  )
+  raiseAuthorizationError(
+    SERVICE_ERROR_CODES.FORBIDDEN,
+    'Authorization requires an authenticated actor and a required capability.'
+  )
+}
+
+function assertCapabilityHeld({
+  holdsRequiredCapability,
+  requiredCapability,
+  correlationId,
+  reportFailure,
+  reportSuccess
+}) {
+  if (!holdsRequiredCapability) {
+    reportFailure(
+      AUTHORIZATION_STAGES.CAPABILITY_CHECK,
+      SERVICE_ERROR_CODES.FORBIDDEN,
+      correlationId,
+      'capability-not-held',
+      { requiredCapability }
+    )
+    raiseAuthorizationError(
+      SERVICE_ERROR_CODES.FORBIDDEN,
+      'The actor does not hold the required capability.'
+    )
+  }
+  reportSuccess(AUTHORIZATION_STAGES.CAPABILITY_CHECK, correlationId, {
+    requiredCapability
+  })
+}
+
 /**
  * @param {Object} dependencies
  * @param {ReturnType<import('./user-profile-service-client.js').createUserProfileServiceClient>} dependencies.client
@@ -229,60 +324,66 @@ export function createRoleAuthorizationService({
     reportSuccess
   })
 
-  /**
-   * Resolves whether the actor identified by `actorId` (the validated Entra
-   * identifier) holds a role whose capabilities include `requiredCapability`,
-   * throwing the shared service-error model: `forbidden` (403) for an
-   * authenticated-but-unauthorised actor, an unknown role, a malformed role
-   * entry, or an unknown user; `authorization_service_unavailable` (503) only
-   * when required dependency data cannot be resolved from any usable cache or
-   * live call.
-   * @returns {Promise<{authorised: true, correlationId?: string}>}
-   */
-  async function authorizeRole({
+  return {
+    authorizeRole: (request) =>
+      authorizeRole(
+        { resolveDefinitions, resolveUserRoles, reportFailure, reportSuccess },
+        request
+      )
+  }
+}
+
+/**
+ * Resolves whether the actor identified by `actorId` (the validated Entra
+ * identifier) holds a role whose capabilities include `requiredCapability`,
+ * throwing the shared service-error model: `forbidden` (403) for an
+ * authenticated-but-unauthorised actor, an unknown role, a malformed role
+ * entry, or an unknown user; `authorization_service_unavailable` (503) only
+ * when required dependency data cannot be resolved from any usable cache or
+ * live call.
+ * @returns {Promise<{authorised: true, correlationId?: string}>}
+ */
+async function authorizeRole(
+  { resolveDefinitions, resolveUserRoles, reportFailure, reportSuccess },
+  { actorId, actorKind, tokenRoles, requiredCapability, correlationId } = {}
+) {
+  assertActorAndCapability({
     actorId,
     requiredCapability,
-    correlationId
-  } = {}) {
-    if (!actorId || !requiredCapability) {
-      reportFailure(
-        AUTHORIZATION_STAGES.CAPABILITY_CHECK,
-        SERVICE_ERROR_CODES.FORBIDDEN,
-        correlationId,
-        'missing-actor-or-capability',
-        { requiredCapability }
-      )
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.FORBIDDEN,
-        'Authorization requires an authenticated actor and a required capability.'
-      )
-    }
+    correlationId,
+    reportFailure
+  })
 
-    const definitionsByRoleId = requireResolvedData(
-      await resolveDefinitions(correlationId)
-    )
+  const definitionsByRoleId = requireResolvedData(
+    await resolveDefinitions(correlationId)
+  )
+
+  let holdsRequiredCapability
+  if (actorKind === CALLER_KINDS.STAFF) {
+    holdsRequiredCapability = holdsTokenRoleCapability({
+      tokenRoles,
+      definitionsByRoleId,
+      requiredCapability,
+      correlationId,
+      reportFailure,
+      reportSuccess
+    })
+  } else {
     const roles = requireResolvedData(
       await resolveUserRoles(actorId, correlationId)
     )
-    if (!holdsCapability(roles, definitionsByRoleId, requiredCapability)) {
-      reportFailure(
-        AUTHORIZATION_STAGES.CAPABILITY_CHECK,
-        SERVICE_ERROR_CODES.FORBIDDEN,
-        correlationId,
-        'capability-not-held',
-        { requiredCapability }
-      )
-      raiseAuthorizationError(
-        SERVICE_ERROR_CODES.FORBIDDEN,
-        'The actor does not hold the required capability.'
-      )
-    }
-
-    reportSuccess(AUTHORIZATION_STAGES.CAPABILITY_CHECK, correlationId, {
+    holdsRequiredCapability = holdsCapability(
+      roles,
+      definitionsByRoleId,
       requiredCapability
-    })
-    return { authorised: true, correlationId }
+    )
   }
-
-  return { authorizeRole }
+  assertCapabilityHeld({
+    holdsRequiredCapability,
+    requiredCapability,
+    correlationId,
+    reportFailure,
+    reportSuccess
+  })
+  return { authorised: true, correlationId }
 }
