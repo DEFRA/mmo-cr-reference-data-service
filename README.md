@@ -99,6 +99,7 @@ Configuration is loaded and validated at startup from environment variables (see
 | `ENTRA_USER_OIDC_METADATA_URL`                               | Customer-tenant OpenID Connect discovery metadata document location. Deprecated fallback: `ENTRA_OIDC_METADATA_URL` | **Yes** (required for customer token authentication to succeed)               | unset                           | Must be set to the customer tenant's metadata endpoint                                                        | No        |
 | `ENTRA_STAFF_OIDC_METADATA_URL`                              | Workforce-tenant OpenID Connect discovery metadata document location                                                | No (all three `ENTRA_STAFF_*` values, or none)                                | unset                           | Must be set to the workforce tenant's metadata endpoint                                                       | No        |
 | `ENTRA_ALLOWED_ALGORITHMS`                                   | Comma-separated signing algorithms accepted for Entra access tokens                                                 | No (defaults to `RS256`)                                                      | `RS256`                         | Restrict to the tenant's approved asymmetric algorithms                                                       | No        |
+| `ENTRA_STAFF_ROLES_CLAIM`                                    | Staff (admin) token claim holding role names, used instead of the User Profile Service roles                        | No                                                                            | `roles`                         | Staff tenant only; roles must match role-definitions catalogue names                                          | No        |
 | `ENTRA_USER_ID_CLAIM`                                        | Token claim providing the stable Entra user identifier                                                              | **Yes** (required for Entra token authentication to succeed)                  | unset                           | Must be confirmed with the Entra and User Profile Service owners                                              | No        |
 | `ENTRA_REQUEST_TIMEOUT_MS`                                   | Timeout for retrieving Entra OIDC metadata and signing keys                                                         | No (defaults to `2000`)                                                       | `2000`                          | Same as local unless tuned                                                                                    | No        |
 | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Interval for periodic background refresh of Entra OIDC metadata and signing keys                                    | No (defaults to `3600`)                                                       | `3600`                          | Same as local unless tuned                                                                                    | No        |
@@ -485,9 +486,12 @@ when configured, the workforce ("staff") tenant (`ENTRA_STAFF_*`) are accepted. 
 `iss` claim is used only to choose which configured tenant verifies the token (exact match); that
 tenant's own issuer, audience and signing keys then verify it, so a token from one tenant can never
 be accepted under the other. The caller kind (`user`/`staff`) is set from the validating tenant, never
-from a token claim, and **staff callers are authorised by exactly the same User Profile Service
-roles and capabilities as users** — Entra app roles, groups and token claims never grant access, and
-a staff principal with no roles is denied (`403`). With the `ENTRA_STAFF_*` set unset, staff access is
+from a token claim, and **user callers are authorised by User Profile Service roles and
+capabilities, while staff (admin) callers are authorised by the roles in their validated access
+token** (claim named by `ENTRA_STAFF_ROLES_CLAIM`, default `roles`; plain role names looked up in the
+role-definitions catalogue) — the User Profile Service is not asked for staff user roles. Roles from
+user-tenant tokens are never read, and a staff principal with no matching roles is denied (`403`).
+With the `ENTRA_STAFF_*` set unset, staff access is
 disabled and staff tokens are rejected as `401`. A partial staff set, or a staff issuer equal to the
 user issuer, fails startup. See [ADR 0003](./docs/adr/0003-workforce-tenant-authentication.md). The
 old `ENTRA_ISSUER`/`ENTRA_AUDIENCE`/`ENTRA_OIDC_METADATA_URL` names are a deprecated fallback for

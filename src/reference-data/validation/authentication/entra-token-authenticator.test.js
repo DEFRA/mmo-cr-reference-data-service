@@ -35,6 +35,7 @@ function mockDiscovery(jwks) {
 
 function buildAuthenticator({
   allowedAlgorithms = ['RS256'],
+  rolesClaim,
   onFailure,
   onSuccess
 } = {}) {
@@ -49,6 +50,7 @@ function buildAuthenticator({
     audience: AUDIENCE,
     allowedAlgorithms,
     identifierClaim: IDENTIFIER_CLAIM,
+    rolesClaim,
     metadataResolver,
     onFailure,
     onSuccess
@@ -147,6 +149,120 @@ describe('#createEntraTokenAuthenticator credential extraction failures', () => 
     })
     expect(outcome.authenticated).toBe(false)
     expect(outcome.failure.code).toBe('unauthorized')
+  })
+})
+
+describe('#createEntraTokenAuthenticator token roles', () => {
+  async function authenticateWithClaims(claims, rolesClaim) {
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const token = await signToken({ privateKey, kid: jwk.kid, claims })
+    return buildAuthenticator({ rolesClaim }).authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+  }
+
+  test('reports roles-claim success with a role count only', async () => {
+    const onSuccess = vi.fn()
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      claims: { oid: 'staff-1', roles: ['Admin', 'Observer'] }
+    })
+
+    await buildAuthenticator({ rolesClaim: 'roles', onSuccess }).authenticate({
+      authorizationHeader: `Bearer ${token}`,
+      correlationId: 'c-9'
+    })
+
+    expect(onSuccess).toHaveBeenCalledWith({
+      stage: 'roles-claim',
+      roleCount: 2,
+      correlationId: 'c-9'
+    })
+  })
+
+  test.each([
+    ['missing-claim', {}],
+    ['invalid-claim-type', { roles: 'Admin' }]
+  ])('reports roles-claim failure %s', async (reason, extra) => {
+    const onFailure = vi.fn()
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      claims: { oid: 'staff-1', ...extra }
+    })
+
+    await buildAuthenticator({ rolesClaim: 'roles', onFailure }).authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+
+    expect(onFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: 'roles-claim', reason })
+    )
+  })
+
+  test('reports discarded role entries by count without role values', async () => {
+    const onFailure = vi.fn()
+    const { privateKey, jwk } = await createSigningMaterial()
+    mockDiscovery([jwk])
+    const token = await signToken({
+      privateKey,
+      kid: jwk.kid,
+      claims: { oid: 'staff-1', roles: ['Admin', '', 7] }
+    })
+
+    await buildAuthenticator({ rolesClaim: 'roles', onFailure }).authenticate({
+      authorizationHeader: `Bearer ${token}`
+    })
+
+    expect(onFailure).toHaveBeenCalledWith({
+      stage: 'roles-claim',
+      reason: 'entries-discarded',
+      roleCount: 1,
+      discardedCount: 2,
+      correlationId: undefined
+    })
+  })
+
+  test('reads roles from the configured claim', async () => {
+    const outcome = await authenticateWithClaims(
+      { oid: 'staff-1', roles: ['Admin', 'Observer'] },
+      'roles'
+    )
+    expect(outcome.actor.tokenRoles).toEqual(['Admin', 'Observer'])
+  })
+
+  test('never reads roles when no roles claim is configured', async () => {
+    const outcome = await authenticateWithClaims(
+      { oid: 'user-1', roles: ['Admin'] },
+      null
+    )
+    expect(outcome.actor).toEqual({ actorId: 'user-1', permissions: [] })
+  })
+
+  test.each([
+    ['absent', {}],
+    ['a string', { roles: 'Admin' }],
+    ['an object', { roles: { Admin: true } }]
+  ])('yields no roles when the claim is %s', async (_label, extra) => {
+    const outcome = await authenticateWithClaims(
+      { oid: 'staff-1', ...extra },
+      'roles'
+    )
+    expect(outcome.actor.tokenRoles).toEqual([])
+  })
+
+  test('drops non-string and empty role entries', async () => {
+    const outcome = await authenticateWithClaims(
+      { oid: 'staff-1', roles: ['Admin', '', 7, null] },
+      'roles'
+    )
+    expect(outcome.actor.tokenRoles).toEqual(['Admin'])
   })
 })
 

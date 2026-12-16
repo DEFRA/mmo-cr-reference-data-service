@@ -2,7 +2,12 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { requireExportAccess } from './export-access.js'
 
-const ACTOR = { actorId: 'staff-1', permissions: [], kind: 'staff' }
+const ACTOR = {
+  actorId: 'staff-1',
+  permissions: [],
+  kind: 'staff',
+  tokenRoles: ['Admin']
+}
 
 function buildRequest() {
   return {
@@ -33,6 +38,8 @@ describe('#requireExportAccess', () => {
 
     expect(authorizeRole).toHaveBeenCalledWith({
       actorId: 'staff-1',
+      actorKind: 'staff',
+      tokenRoles: ['Admin'],
       requiredCapability: 'reference-data.export',
       correlationId: 'corr-1'
     })

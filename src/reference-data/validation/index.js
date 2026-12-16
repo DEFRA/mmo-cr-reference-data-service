@@ -30,18 +30,26 @@ const logger = createLogger()
 // token to its tenant by issuer. Constructing them performs no network call —
 // metadata/signing keys are only fetched the first time a token is verified. A tenant
 // with no issuer configured is simply not registered, so its tokens fail closed.
-const onAuthenticationSuccess = ({ stage, correlationId }) =>
+const onAuthenticationSuccess = ({ stage, roleCount, correlationId }) =>
   logger.info(
     {
       event: LOG_EVENTS.AUTHENTICATION_STAGE_SUCCEEDED,
       stage,
       outcome: 'success',
+      roleCount,
       correlationId
     },
     `Entra token authentication stage succeeded: ${stage}`
   )
 
-const onAuthenticationFailure = ({ stage, reason, detail, correlationId }) =>
+const onAuthenticationFailure = ({
+  stage,
+  reason,
+  detail,
+  roleCount,
+  discardedCount,
+  correlationId
+}) =>
   logger.warn(
     {
       event: LOG_EVENTS.AUTHENTICATION_STAGE_FAILED,
@@ -49,6 +57,8 @@ const onAuthenticationFailure = ({ stage, reason, detail, correlationId }) =>
       outcome: 'failure',
       reason,
       detail,
+      roleCount,
+      discardedCount,
       correlationId
     },
     `Entra token authentication stage failed: ${stage} (${reason})`
@@ -77,6 +87,10 @@ function buildTenant(kind, configKey) {
       audience: config.get(`${configKey}.audience`),
       allowedAlgorithms: config.get('entra.allowedSigningAlgorithms'),
       identifierClaim: config.get('entra.identifierClaim'),
+      rolesClaim:
+        kind === CALLER_KINDS.STAFF
+          ? config.get(`${configKey}.rolesClaim`)
+          : null,
       metadataResolver,
       onSuccess: onAuthenticationSuccess,
       onFailure: onAuthenticationFailure
@@ -122,7 +136,14 @@ const roleAuthorizationService = createRoleAuthorizationService({
   client: userProfileServiceClient,
   roleDefinitionsCache,
   userRoleCache,
-  onSuccess: ({ stage, source, requiredCapability, correlationId }) =>
+  onSuccess: ({
+    stage,
+    source,
+    requiredCapability,
+    roleCount,
+    recognisedRoleCount,
+    correlationId
+  }) =>
     logger.info(
       {
         event: LOG_EVENTS.AUTHORIZATION_STAGE_SUCCEEDED,
@@ -130,11 +151,21 @@ const roleAuthorizationService = createRoleAuthorizationService({
         outcome: 'success',
         source,
         requiredCapability,
+        roleCount,
+        recognisedRoleCount,
         correlationId
       },
       `Role authorization stage succeeded: ${stage}`
     ),
-  onFailure: ({ stage, code, reason, requiredCapability, correlationId }) =>
+  onFailure: ({
+    stage,
+    code,
+    reason,
+    requiredCapability,
+    roleCount,
+    recognisedRoleCount,
+    correlationId
+  }) =>
     logger.warn(
       {
         event: LOG_EVENTS.AUTHORIZATION_STAGE_FAILED,
@@ -143,6 +174,8 @@ const roleAuthorizationService = createRoleAuthorizationService({
         code,
         reason,
         requiredCapability,
+        roleCount,
+        recognisedRoleCount,
         correlationId
       },
       `Role authorization stage failed: ${stage} (${reason ?? code})`

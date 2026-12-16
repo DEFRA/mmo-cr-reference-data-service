@@ -188,6 +188,107 @@ describe('#authorizeRole allow/deny', () => {
   })
 })
 
+describe('#authorizeRole staff token roles', () => {
+  test('authorises a staff actor from token roles without calling the User Profile Service for user roles', async () => {
+    const client = fakeClient()
+
+    const result = await service({ client }).authorizeRole({
+      actorId: 'staff-1',
+      actorKind: 'staff',
+      tokenRoles: ['Skipper'],
+      requiredCapability: 'reference-data.upload'
+    })
+
+    expect(result.authorised).toBe(true)
+    expect(client.getUserRoles).not.toHaveBeenCalled()
+  })
+
+  test('reports token role validation counts without role names', async () => {
+    const onSuccess = vi.fn()
+    const onFailure = vi.fn()
+
+    await service({ onSuccess, onFailure }).authorizeRole({
+      actorId: 'staff-1',
+      actorKind: 'staff',
+      tokenRoles: ['Skipper', 'Unknown'],
+      requiredCapability: 'reference-data.read'
+    })
+
+    expect(onSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: 'token-role-validation',
+        roleCount: 2,
+        recognisedRoleCount: 1
+      })
+    )
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  test('reports no-recognised-role and denies when no token role is in the catalogue', async () => {
+    const onFailure = vi.fn()
+
+    await expect(
+      service({ onFailure }).authorizeRole({
+        actorId: 'staff-1',
+        actorKind: 'staff',
+        tokenRoles: ['Unknown'],
+        requiredCapability: 'reference-data.read'
+      })
+    ).rejects.toMatchObject({ code: 'forbidden' })
+
+    expect(onFailure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: 'token-role-validation',
+        reason: 'no-recognised-role',
+        roleCount: 1,
+        recognisedRoleCount: 0
+      })
+    )
+  })
+
+  test('denies a staff actor whose token roles lack the capability', async () => {
+    await expect(
+      service().authorizeRole({
+        actorId: 'staff-1',
+        actorKind: 'staff',
+        tokenRoles: ['Observer'],
+        requiredCapability: 'reference-data.upload'
+      })
+    ).rejects.toMatchObject({ code: 'forbidden' })
+  })
+
+  test('denies a staff actor with no token roles or unknown roles', async () => {
+    const client = fakeClient()
+    for (const tokenRoles of [undefined, [], ['Unknown']]) {
+      await expect(
+        service({ client }).authorizeRole({
+          actorId: 'staff-1',
+          actorKind: 'staff',
+          tokenRoles,
+          requiredCapability: 'reference-data.read'
+        })
+      ).rejects.toMatchObject({ code: 'forbidden' })
+    }
+    expect(client.getUserRoles).not.toHaveBeenCalled()
+  })
+
+  test('does not treat token roles as authoritative for a non-staff actor', async () => {
+    const client = fakeClient({
+      userRolesResult: { ok: true, roles: ['PH1--Observer'] }
+    })
+
+    await expect(
+      service({ client }).authorizeRole({
+        actorId: 'user-1',
+        actorKind: 'user',
+        tokenRoles: ['Skipper'],
+        requiredCapability: 'reference-data.upload'
+      })
+    ).rejects.toMatchObject({ code: 'forbidden' })
+    expect(client.getUserRoles).toHaveBeenCalledOnce()
+  })
+})
+
 describe('#authorizeRole dependency failure and 503 mapping', () => {
   test('throws authorization_service_unavailable when definitions cannot be resolved and no cache exists', async () => {
     const client = fakeClient({
