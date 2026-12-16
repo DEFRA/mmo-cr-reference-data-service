@@ -18,10 +18,17 @@ export {
   registerDatasetBusinessValidator,
   resolveDatasetBusinessValidator
 } from './dataset-validator-registry.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 export { VALIDATION_ISSUE_CODE } from './error-codes.js'
 export { requireAuthenticatedActor } from './authentication/permission-check.js'
 
 const logger = createLogger()
+const LOG_AUTHN = 'AUTHENTICATION'
+const LOG_AUTHZ = 'AUTHORIZATION'
+const LOG_ENTITY_TOKEN = 'ENTRA-TOKEN'
+const LOG_ENTITY_ROLE = 'ROLE'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
 
 // Production composition root for Microsoft Entra token authentication; the sole
 // component permitted to construct these concrete authenticators. One metadata
@@ -39,7 +46,13 @@ const onAuthenticationSuccess = ({ stage, roleCount, correlationId }) =>
       roleCount,
       correlationId
     },
-    `Entra token authentication stage succeeded: ${stage}`
+    formatLogMessage({
+      journey: LOG_AUTHN,
+      entity: LOG_ENTITY_TOKEN,
+      fn: 'onAuthenticationSuccess',
+      message: SUCCESS,
+      data: { stage }
+    })
   )
 
 const onAuthenticationFailure = ({
@@ -61,7 +74,13 @@ const onAuthenticationFailure = ({
       discardedCount,
       correlationId
     },
-    `Entra token authentication stage failed: ${stage} (${reason})`
+    formatLogMessage({
+      journey: LOG_AUTHN,
+      entity: LOG_ENTITY_TOKEN,
+      fn: 'onAuthenticationFailure',
+      message: FAILURE,
+      data: { stage, reason }
+    })
   )
 
 function buildTenant(kind, configKey) {
@@ -155,7 +174,13 @@ const roleAuthorizationService = createRoleAuthorizationService({
         recognisedRoleCount,
         correlationId
       },
-      `Role authorization stage succeeded: ${stage}`
+      formatLogMessage({
+        journey: LOG_AUTHZ,
+        entity: LOG_ENTITY_ROLE,
+        fn: 'onSuccess',
+        message: SUCCESS,
+        data: { stage }
+      })
     ),
   onFailure: ({
     stage,
@@ -178,7 +203,13 @@ const roleAuthorizationService = createRoleAuthorizationService({
         recognisedRoleCount,
         correlationId
       },
-      `Role authorization stage failed: ${stage} (${reason ?? code})`
+      formatLogMessage({
+        journey: LOG_AUTHZ,
+        entity: LOG_ENTITY_ROLE,
+        fn: 'onFailure',
+        message: FAILURE,
+        data: { stage, reason: reason ?? code }
+      })
     )
 })
 

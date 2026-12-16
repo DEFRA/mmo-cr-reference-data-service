@@ -33,10 +33,24 @@ import {
 import { PROCESSING_STAGE } from '#/reference-data/cache-refresh/dataset-processing.js'
 import { calculateDeterministicEtag } from '#/reference-data/query/result-etag.js'
 import { requireWriteAccess } from './write-access.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const HTTP_STATUS_OK = 200
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
 const logger = createLogger()
+const LOG_JOURNEY = 'REFERENCE-DATA-UPLOAD'
+const LOG_ENTITY = 'COLLECTION'
+const STARTED = 'STARTED'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+const traceMessage = (fn, message, data) =>
+  formatLogMessage({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn,
+    message,
+    data
+  })
 
 const AUDIT_EVENT_TYPES = Object.freeze({
   VALIDATION_UPLOAD: 'reference-data.validation-upload',
@@ -176,7 +190,7 @@ async function handleValidationOnly({
   const startedAt = Date.now()
   logger.info(
     { event: LOG_EVENTS.VALIDATION_UPLOAD_STARTED, correlationId, dataset },
-    'validation-upload: started'
+    traceMessage('handleValidationOnly', STARTED, { dataset })
   )
 
   const result = validateCollectionUpload({
@@ -197,7 +211,7 @@ async function handleValidationOnly({
         failureStage: result.stage,
         durationMs
       },
-      'validation-upload: failed'
+      traceMessage('handleValidationOnly', FAILURE, { dataset, durationMs })
     )
     recordCounter(METRIC_NAMES.VALIDATION_UPLOAD_FAILURES_TOTAL, 1, { dataset })
     recordDuration(METRIC_NAMES.VALIDATION_UPLOAD_DURATION_MS, durationMs, {
@@ -224,7 +238,7 @@ async function handleValidationOnly({
       warningCount: result.warnings.length,
       durationMs
     },
-    'validation-upload: completed'
+    traceMessage('handleValidationOnly', SUCCESS, { dataset, durationMs })
   )
   recordDuration(METRIC_NAMES.VALIDATION_UPLOAD_DURATION_MS, durationMs, {
     dataset
@@ -277,7 +291,11 @@ function handleReplacementError({
   const { outcome, event, level } = classifyReplacementFailure(cause)
   logger[level](
     { event, correlationId, dataset, errorCode: cause.code, durationMs },
-    'collection-replacement: failed'
+    traceMessage('handleReplacementError', FAILURE, {
+      dataset,
+      errorCode: cause.code,
+      durationMs
+    })
   )
   recordReplacementFailureMetrics(dataset, durationMs)
   auditReplacement({ outcome, dataset, actorId, correlationId })
@@ -298,7 +316,7 @@ function handleReplacementInvalid({
       failureStage: replacement.stage,
       durationMs
     },
-    'collection-replacement: failed'
+    traceMessage('handleReplacementInvalid', FAILURE, { dataset, durationMs })
   )
   recordReplacementFailureMetrics(dataset, durationMs)
   auditReplacement({
@@ -333,7 +351,11 @@ function logReplacementSuccess({
       idempotent: replacement.outcome === 'idempotent',
       durationMs
     },
-    'collection-replacement: completed'
+    traceMessage('logReplacementSuccess', SUCCESS, {
+      dataset,
+      idempotent: replacement.outcome === 'idempotent',
+      durationMs
+    })
   )
 }
 
@@ -382,7 +404,7 @@ async function handleFullReplacement({
       correlationId,
       dataset
     },
-    'collection-replacement: started'
+    traceMessage('handleFullReplacement', STARTED, { dataset })
   )
 
   let replacement

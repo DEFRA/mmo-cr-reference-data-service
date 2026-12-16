@@ -21,9 +21,23 @@ import {
   REFRESH_STAGE
 } from './cache-refresh-result.js'
 import { createReadinessTracker } from './readiness-tracker.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
 const NOOP_LOGGER = { warn: () => {}, error: () => {}, info: () => {} }
+const LOG_JOURNEY = 'CACHE-REFRESH'
+const LOG_ENTITY = 'REFERENCE-DATA'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+const STARTED = 'STARTED'
+const traceMessage = (fn, message, data) =>
+  formatLogMessage({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn,
+    message,
+    data
+  })
 
 function durationMs(startedAt, completedAt) {
   return new Date(completedAt).getTime() - new Date(startedAt).getTime()
@@ -43,7 +57,11 @@ function logDatasetFailures(logger, operationId, failedDatasets) {
         errorCode: failure.code,
         retryable: failure.retryable
       },
-      'cache-refresh: dataset failed to load; previous data retained where available'
+      traceMessage('logDatasetFailures', 'DATASET-FAILURE', {
+        dataset: failure.dataset,
+        stage: failure.stage,
+        errorCode: failure.code
+      })
     )
   }
 }
@@ -210,7 +228,9 @@ async function runHydration(deps) {
   } catch (cause) {
     logger.warn(
       { err: cause },
-      'cache-refresh: manifest unavailable during hydration'
+      traceMessage('runHydration', 'MANIFEST-UNAVAILABLE', {
+        errorCode: cause.code
+      })
     )
     return createFailedManifestResult({
       startedAt,
@@ -279,7 +299,7 @@ function recordHydrationOutcome(logger, operationId, startedAt, result) {
         errorCode:
           failure?.code ?? SERVICE_ERROR_CODES.REFERENCE_DATA_UNAVAILABLE
       },
-      'cache-refresh: startup hydration failed'
+      traceMessage('recordHydrationOutcome', FAILURE)
     )
     recordCounter(METRIC_NAMES.HYDRATION_FAILURES_TOTAL)
   } else {
@@ -293,7 +313,10 @@ function recordHydrationOutcome(logger, operationId, startedAt, result) {
         failedDatasetCount: result.failedDatasets.length,
         durationMs: durationMs(startedAt, result.completedAt)
       },
-      'cache-refresh: startup hydration completed'
+      traceMessage('recordHydrationOutcome', SUCCESS, {
+        refreshedDatasetCount: result.refreshedDatasets.length,
+        failedDatasetCount: result.failedDatasets.length
+      })
     )
     if (result.failedDatasets.length > 0) {
       recordCounter(METRIC_NAMES.HYDRATION_FAILURES_TOTAL)
@@ -324,7 +347,7 @@ function createHydrateOperation(
     const startedAt = clock.now()
     logger.info(
       { event: LOG_EVENTS.HYDRATION_STARTED, operationId },
-      'cache-refresh: startup hydration started'
+      traceMessage('hydrate', STARTED)
     )
 
     const timeoutError = Object.assign(
@@ -367,7 +390,7 @@ function logRefreshFailure(logger, operationId, startedAt, clock, cause) {
       operationId,
       errorCode: cause.code ?? SERVICE_ERROR_CODES.REFERENCE_DATA_UNAVAILABLE
     },
-    'cache-refresh: refresh cycle failed'
+    traceMessage('logRefreshFailure', FAILURE)
   )
   recordCounter(METRIC_NAMES.REFRESH_FAILURES_TOTAL)
   return createFailedManifestResult({
@@ -402,7 +425,10 @@ function recordRefreshOutcome(
         failedDatasetCount: result.failedDatasets.length,
         durationMs: durationMs(startedAt, result.completedAt)
       },
-      'cache-refresh: refresh completed'
+      traceMessage('recordRefreshOutcome', SUCCESS, {
+        changedDatasetCount: result.refreshedDatasets.length,
+        failedDatasetCount: result.failedDatasets.length
+      })
     )
     if (result.failedDatasets.length > 0) {
       recordCounter(METRIC_NAMES.REFRESH_FAILURES_TOTAL)
@@ -430,7 +456,7 @@ function createRefreshOperation(deps, readiness, getReadinessState) {
     if (refreshPromise) {
       logger.info(
         { event: LOG_EVENTS.REFRESH_SKIPPED },
-        'cache-refresh: refresh skipped because one is already running'
+        traceMessage('refresh', 'SKIPPED')
       )
       return refreshPromise
     }
@@ -439,7 +465,7 @@ function createRefreshOperation(deps, readiness, getReadinessState) {
     const startedAt = clock.now()
     logger.info(
       { event: LOG_EVENTS.REFRESH_STARTED, operationId },
-      'cache-refresh: refresh started'
+      traceMessage('refresh', STARTED)
     )
 
     refreshPromise = runRefresh(deps)

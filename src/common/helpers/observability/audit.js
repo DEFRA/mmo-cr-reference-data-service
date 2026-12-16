@@ -8,6 +8,7 @@ import { audit } from '@defra/cdp-auditing'
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { LOG_EVENTS } from '#/common/domain/log-events.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 export const AUDIT_OUTCOMES = Object.freeze({
   SUCCESS: 'success',
@@ -21,6 +22,8 @@ export const AUDIT_OUTCOMES = Object.freeze({
 
 const VALID_OUTCOMES = new Set(Object.values(AUDIT_OUTCOMES))
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
+const LOG_JOURNEY = 'AUDIT'
+const LOG_ENTITY = 'AUDIT-EVENT'
 
 function assertValidOutcome(outcome) {
   if (!VALID_OUTCOMES.has(outcome)) {
@@ -82,7 +85,13 @@ export function recordAuditEvent({
         eventType,
         action
       },
-      'audit: failed to record audit event'
+      formatLogMessage({
+        journey: LOG_JOURNEY,
+        entity: LOG_ENTITY,
+        fn: 'recordAuditEvent',
+        message: 'FAILURE',
+        data: { eventType, action }
+      })
     )
   }
 }

@@ -8,6 +8,35 @@ import {
   isDerivedDataset
 } from '#/common/domain/datasets.js'
 import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
+const LOG_JOURNEY = 'IN-MEMORY-STORE'
+
+// Runs one store mutation, logging SUCCESS or FAILURE (and rethrowing the same
+// error). Only the dataset name, version and removal flag are logged — never content.
+function traceMutation({ fn, entity, data, mutate }) {
+  try {
+    const result = mutate()
+    logDebug({
+      journey: LOG_JOURNEY,
+      entity,
+      fn,
+      message: 'SUCCESS',
+      data
+    })
+    return result
+  } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity,
+      fn,
+      message: 'FAILURE',
+      data,
+      error
+    })
+    throw error
+  }
+}
 
 function raiseStoreError(code, message, dataset, cause) {
   const error = new Error(message)
@@ -105,10 +134,17 @@ export function createInMemoryDataStore() {
   let manifest = null
 
   function setCollection(dataset, collection, metadata) {
-    assertStorableDataset(dataset)
-    const entry = prepareCollectionEntry(dataset, collection, metadata)
-    // Preparation succeeds before the map is mutated, so a failed replacement leaves the previous entry intact.
-    collections.set(dataset, entry)
+    traceMutation({
+      fn: 'setCollection',
+      entity: 'COLLECTION',
+      data: { dataset, version: metadata?.version },
+      mutate: () => {
+        assertStorableDataset(dataset)
+        const entry = prepareCollectionEntry(dataset, collection, metadata)
+        // Preparation succeeds before the map is mutated, so a failed replacement leaves the previous entry intact.
+        collections.set(dataset, entry)
+      }
+    })
   }
 
   function getCollection(dataset) {
@@ -137,7 +173,13 @@ export function createInMemoryDataStore() {
   }
 
   function setManifest(nextManifest) {
-    manifest = prepareManifest(nextManifest)
+    traceMutation({
+      fn: 'setManifest',
+      entity: 'MANIFEST',
+      mutate: () => {
+        manifest = prepareManifest(nextManifest)
+      }
+    })
   }
 
   function getManifest() {

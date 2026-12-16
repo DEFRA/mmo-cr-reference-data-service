@@ -31,6 +31,7 @@ import {
 } from './checksum.js'
 import { readJsonBody } from './response-body.js'
 import { mapS3Error, raisePersistenceError } from './error-mapping.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const HTTP_STATUS_NOT_FOUND = 404
 const HTTP_STATUS_PRECONDITION_FAILED = 412
@@ -325,6 +326,8 @@ async function checkObjectExists(s3Client, bucket, target) {
 }
 
 const NOOP_LOGGER = { debug: () => {}, warn: () => {} }
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'REFERENCE-DATA-S3'
 
 // Wraps one repository operation with safe, operation-level observability. Never
 // logs object keys, credentials, or object content — only the operation name,
@@ -344,7 +347,13 @@ function withPersistenceInstrumentation(operation, extractDataset, fn, logger) {
           dataset,
           durationMs
         },
-        'persistence: operation completed'
+        formatLogMessage({
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
+          fn: 'withPersistenceInstrumentation',
+          message: 'SUCCESS',
+          data: { operation, dataset, durationMs }
+        })
       )
       recordDuration(
         METRIC_NAMES.PERSISTENCE_OPERATION_DURATION_MS,
@@ -366,7 +375,13 @@ function withPersistenceInstrumentation(operation, extractDataset, fn, logger) {
           retryable: cause.retryable,
           durationMs
         },
-        'persistence: operation failed'
+        formatLogMessage({
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
+          fn: 'withPersistenceInstrumentation',
+          message: 'FAILURE',
+          data: { operation, dataset, errorCode: cause.code, durationMs }
+        })
       )
       recordCounter(METRIC_NAMES.PERSISTENCE_FAILURES_TOTAL, 1, {
         operation,

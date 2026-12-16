@@ -8,6 +8,10 @@
 import { CACHE_CONTROL } from '#/common/helpers/api/cache-control.js'
 import { matchesIfNoneMatch } from '#/common/helpers/api/conditional-request.js'
 import { requireReadAccess } from './read-access.js'
+import { traceHandler } from './trace-handler.js'
+
+const LOG_JOURNEY = 'REFERENCE-DATA-QUERY'
+const LOG_ENTITY = 'GEOJSON-COLLECTION-ROUTE'
 
 const HTTP_STATUS_OK = 200
 const HTTP_STATUS_NOT_MODIFIED = 304
@@ -62,20 +66,39 @@ export function createGeoJsonCollectionRouteController({
   security
 }) {
   async function collectionHandler(request, h) {
-    await requireReadAccess(request, security)
-    const result = query.queryCollection(config, request.query)
-    return conditionalResponse(
-      h,
-      result.etag,
-      buildFeatureCollectionBody(config, result)
-    ).ifNoneMatch(request.headers['if-none-match'])
+    return traceHandler(
+      {
+        journey: LOG_JOURNEY,
+        entity: LOG_ENTITY,
+        fn: 'collectionHandler',
+        request
+      },
+      async () => {
+        await requireReadAccess(request, security)
+        const result = query.queryCollection(config, request.query)
+        return conditionalResponse(
+          h,
+          result.etag,
+          buildFeatureCollectionBody(config, result)
+        ).ifNoneMatch(request.headers['if-none-match'])
+      }
+    )
   }
 
   async function itemHandler(request, h) {
-    await requireReadAccess(request, security)
-    const result = query.getItemById(config, request.params.id, request.query)
-    return conditionalResponse(h, result.etag, result.item).ifNoneMatch(
-      request.headers['if-none-match']
+    return traceHandler(
+      { journey: LOG_JOURNEY, entity: LOG_ENTITY, fn: 'itemHandler', request },
+      async () => {
+        await requireReadAccess(request, security)
+        const result = query.getItemById(
+          config,
+          request.params.id,
+          request.query
+        )
+        return conditionalResponse(h, result.etag, result.item).ifNoneMatch(
+          request.headers['if-none-match']
+        )
+      }
     )
   }
 

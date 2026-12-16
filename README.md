@@ -402,6 +402,19 @@ operations (startup hydration, scheduled cache refresh) generate their own `oper
 object keys, and full vessel business identifiers are never logged, metered, or audited — only
 dataset names, counts, durations, and stable codes.
 
+### Traceable log message format
+
+Every significant function logs through `src/common/helpers/logging/trace-log.js`, which writes bracketed messages
+`[JOURNEY][REFERENCE][ENTITY][JS_FUNCTION][MESSAGE][extra...]` (the `REFERENCE` token is omitted when unknown), for
+example:
+
+```text
+[REFERENCE-DATA-UPLOAD][COLLECTION][handleValidationOnly][SUCCESS][{"dataset":"vessels","durationMs":4}]
+```
+
+The structured ECS fields described above (`event`, `correlationId`, `dataset`, ...) are unchanged. Never log tokens,
+claims, collection contents or object keys. See [ADR 0004](docs/adr/0004-structured-traceable-log-message-format.md).
+
 ### Metrics
 
 `@defra/cdp-metrics` (already a dependency, disabled locally via `AWS_EMF_ENVIRONMENT=Local` —
