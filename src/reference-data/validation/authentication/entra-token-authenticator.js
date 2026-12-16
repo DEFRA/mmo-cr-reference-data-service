@@ -112,6 +112,30 @@ function extractTokenRoles(claimValue) {
   return { roles, discarded: claimValue.length - roles.length, reason: null }
 }
 
+// Extracts the roles claim and reports the outcome through the stage hooks. Only
+// counts and a safe category are reported, never role values.
+function readTokenRoles({ claimValue, onSuccess, onFailure, correlationId }) {
+  const { roles, discarded, reason } = extractTokenRoles(claimValue)
+  if (reason) {
+    onFailure({ stage: AUTH_STAGES.ROLES_CLAIM, reason, correlationId })
+  } else if (discarded > 0) {
+    onFailure({
+      stage: AUTH_STAGES.ROLES_CLAIM,
+      reason: 'entries-discarded',
+      roleCount: roles.length,
+      discardedCount: discarded,
+      correlationId
+    })
+  } else {
+    onSuccess({
+      stage: AUTH_STAGES.ROLES_CLAIM,
+      roleCount: roles.length,
+      correlationId
+    })
+  }
+  return roles
+}
+
 /**
  * @param {Object} options
  * @param {string} options.issuer expected `iss` claim
@@ -139,95 +163,108 @@ export function createEntraTokenAuthenticator({
   onFailure = () => {},
   onSuccess = () => {}
 } = {}) {
-  async function authenticate({ authorizationHeader, correlationId } = {}) {
-    const token = extractBearerToken(authorizationHeader)
-    if (!token) {
-      onFailure({
-        stage: AUTH_STAGES.TOKEN_EXTRACTION,
-        reason: 'missing-token',
-        correlationId
-      })
-      return toFailure(correlationId)
-    }
-    onSuccess({ stage: AUTH_STAGES.TOKEN_EXTRACTION, correlationId })
+  const settings = {
+    issuer,
+    audience,
+    allowedAlgorithms,
+    identifierClaim,
+    rolesClaim,
+    metadataResolver,
+    onFailure,
+    onSuccess
+  }
+  return createAuthenticationClientContract({
+    authenticate: (request) => authenticateToken(settings, request)
+  })
+}
 
-    let keyResolver
-    try {
-      keyResolver = await metadataResolver.getKeyResolver()
-    } catch (error) {
-      onFailure({
-        stage: AUTH_STAGES.METADATA_RESOLUTION,
-        reason: 'metadata-unavailable',
-        detail: error?.detail,
-        correlationId
-      })
-      return toFailure(correlationId)
-    }
-    onSuccess({ stage: AUTH_STAGES.METADATA_RESOLUTION, correlationId })
+// Resolves signing keys and cryptographically verifies the token. Returns the
+// validated payload, or null after reporting the failed stage.
+async function verifyToken(settings, token, correlationId) {
+  const { metadataResolver, issuer, audience, allowedAlgorithms } = settings
+  const { onFailure, onSuccess } = settings
 
-    let verifyResult
-    try {
-      verifyResult = await jwtVerify(token, keyResolver, {
-        issuer,
-        audience,
-        algorithms: allowedAlgorithms
-      })
-    } catch (error) {
-      onFailure({
-        stage: AUTH_STAGES.TOKEN_VERIFICATION,
-        reason: categorizeFailure(error),
-        correlationId
-      })
-      return toFailure(correlationId)
-    }
-    onSuccess({ stage: AUTH_STAGES.TOKEN_VERIFICATION, correlationId })
-    const { payload } = verifyResult
+  let keyResolver
+  try {
+    keyResolver = await metadataResolver.getKeyResolver()
+  } catch (error) {
+    onFailure({
+      stage: AUTH_STAGES.METADATA_RESOLUTION,
+      reason: 'metadata-unavailable',
+      detail: error?.detail,
+      correlationId
+    })
+    return null
+  }
+  onSuccess({ stage: AUTH_STAGES.METADATA_RESOLUTION, correlationId })
 
-    // The stable identifier is read only from the cryptographically validated
-    // payload — caller-supplied identity data is never consulted.
-    const actorId = payload[identifierClaim]
-    if (typeof actorId !== 'string' || actorId.length === 0) {
-      onFailure({
-        stage: AUTH_STAGES.IDENTIFIER_CLAIM,
-        reason: 'missing-identifier',
-        correlationId
-      })
-      return toFailure(correlationId)
-    }
-    onSuccess({ stage: AUTH_STAGES.IDENTIFIER_CLAIM, correlationId })
+  let verifyResult
+  try {
+    verifyResult = await jwtVerify(token, keyResolver, {
+      issuer,
+      audience,
+      algorithms: allowedAlgorithms
+    })
+  } catch (error) {
+    onFailure({
+      stage: AUTH_STAGES.TOKEN_VERIFICATION,
+      reason: categorizeFailure(error),
+      correlationId
+    })
+    return null
+  }
+  onSuccess({ stage: AUTH_STAGES.TOKEN_VERIFICATION, correlationId })
+  return verifyResult.payload
+}
 
-    // permissions are intentionally empty: capabilities are always derived from the
-    // role-definitions catalogue. Roles are only read from the token when this
-    // authenticator is configured with a `rolesClaim` (staff tenant only); every
-    // other tenant resolves roles from the User Profile Service.
-    const actor = { actorId, permissions: [] }
-    if (rolesClaim) {
-      const { roles, discarded, reason } = extractTokenRoles(
-        payload[rolesClaim]
-      )
-      actor.tokenRoles = roles
-      // Only counts and a safe category are reported, never role values.
-      if (reason) {
-        onFailure({ stage: AUTH_STAGES.ROLES_CLAIM, reason, correlationId })
-      } else if (discarded > 0) {
-        onFailure({
-          stage: AUTH_STAGES.ROLES_CLAIM,
-          reason: 'entries-discarded',
-          roleCount: roles.length,
-          discardedCount: discarded,
-          correlationId
-        })
-      } else {
-        onSuccess({
-          stage: AUTH_STAGES.ROLES_CLAIM,
-          roleCount: roles.length,
-          correlationId
-        })
-      }
-    }
+async function authenticateToken(
+  settings,
+  { authorizationHeader, correlationId } = {}
+) {
+  const { identifierClaim, rolesClaim, onFailure, onSuccess } = settings
 
-    return { authenticated: true, actor, correlationId }
+  const token = extractBearerToken(authorizationHeader)
+  if (!token) {
+    onFailure({
+      stage: AUTH_STAGES.TOKEN_EXTRACTION,
+      reason: 'missing-token',
+      correlationId
+    })
+    return toFailure(correlationId)
+  }
+  onSuccess({ stage: AUTH_STAGES.TOKEN_EXTRACTION, correlationId })
+
+  const payload = await verifyToken(settings, token, correlationId)
+  if (!payload) {
+    return toFailure(correlationId)
   }
 
-  return createAuthenticationClientContract({ authenticate })
+  // The stable identifier is read only from the cryptographically validated
+  // payload — caller-supplied identity data is never consulted.
+  const actorId = payload[identifierClaim]
+  if (typeof actorId !== 'string' || actorId.length === 0) {
+    onFailure({
+      stage: AUTH_STAGES.IDENTIFIER_CLAIM,
+      reason: 'missing-identifier',
+      correlationId
+    })
+    return toFailure(correlationId)
+  }
+  onSuccess({ stage: AUTH_STAGES.IDENTIFIER_CLAIM, correlationId })
+
+  // permissions are intentionally empty: capabilities are always derived from the
+  // role-definitions catalogue. Roles are only read from the token when this
+  // authenticator is configured with a `rolesClaim` (staff tenant only); every
+  // other tenant resolves roles from the User Profile Service.
+  const actor = { actorId, permissions: [] }
+  if (rolesClaim) {
+    actor.tokenRoles = readTokenRoles({
+      claimValue: payload[rolesClaim],
+      onSuccess,
+      onFailure,
+      correlationId
+    })
+  }
+
+  return { authenticated: true, actor, correlationId }
 }
