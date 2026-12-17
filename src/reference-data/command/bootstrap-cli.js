@@ -5,7 +5,10 @@
 import process from 'node:process'
 
 import { createLogger } from '#/common/helpers/logging/logger.js'
-import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
+import {
+  formatLogMessage,
+  toSafeError
+} from '#/common/helpers/logging/trace-log.js'
 import { bootstrapLocalReferenceData } from './bootstrap-local-reference-data.js'
 
 const logger = createLogger()
@@ -27,7 +30,7 @@ try {
   process.exitCode = summary.status === 'completed' ? 0 : 1
 } catch (cause) {
   logger.error(
-    { err: cause.message },
+    { err: toSafeError(cause) },
     formatLogMessage({
       journey: LOG_JOURNEY,
       entity: LOG_ENTITY,

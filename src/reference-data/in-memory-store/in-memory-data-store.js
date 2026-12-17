@@ -13,7 +13,7 @@ import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 const LOG_JOURNEY = 'IN-MEMORY-STORE'
 
 // Runs one store mutation, logging SUCCESS or FAILURE (and rethrowing the same
-// error). Only the dataset name, version and removal flag are logged — never content.
+// error). Only the dataset name and version are logged — never content.
 function traceMutation({ fn, entity, data, mutate }) {
   try {
     const result = mutate()

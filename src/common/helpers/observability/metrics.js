@@ -7,6 +7,7 @@ import { Metrics } from '@defra/cdp-metrics'
 
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
+import { toSafeError } from '#/common/helpers/logging/trace-log.js'
 
 // The only dimension keys any metric call may use — a defensive allowlist filter,
 // independent of how carefully each call site is written, so a future accidental
@@ -96,7 +97,7 @@ function isolate(operation, name) {
 
 function logMetricsFailure(name, cause) {
   createLogger().warn(
-    { err: cause, metric: name },
+    { err: toSafeError(cause), metric: name },
     'metrics: failed to record metric'
   )
 }

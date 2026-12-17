@@ -8,7 +8,10 @@ import { audit } from '@defra/cdp-auditing'
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { LOG_EVENTS } from '#/common/domain/log-events.js'
-import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
+import {
+  formatLogMessage,
+  toSafeError
+} from '#/common/helpers/logging/trace-log.js'
 
 export const AUDIT_OUTCOMES = Object.freeze({
   SUCCESS: 'success',
@@ -80,7 +83,7 @@ export function recordAuditEvent({
   } catch (cause) {
     createLogger().error(
       {
-        err: cause,
+        err: toSafeError(cause),
         event: LOG_EVENTS.AUDIT_DELIVERY_FAILED,
         eventType,
         action

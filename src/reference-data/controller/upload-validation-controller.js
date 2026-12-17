@@ -37,7 +37,7 @@ import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const HTTP_STATUS_OK = 200
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
-const logger = createLogger()
+const fallbackLogger = createLogger()
 const LOG_JOURNEY = 'REFERENCE-DATA-UPLOAD'
 const LOG_ENTITY = 'COLLECTION'
 const STARTED = 'STARTED'
@@ -179,6 +179,7 @@ function recordReplacementFailureMetrics(dataset, durationMs) {
 
 // Validates the uploaded collection without persisting anything (Step 21).
 async function handleValidationOnly({
+  logger,
   dataset,
   schemaVersion,
   collection,
@@ -282,6 +283,7 @@ function classifyReplacementFailure(cause) {
 }
 
 function handleReplacementError({
+  logger,
   cause,
   dataset,
   correlationId,
@@ -302,6 +304,7 @@ function handleReplacementError({
 }
 
 function handleReplacementInvalid({
+  logger,
   replacement,
   dataset,
   correlationId,
@@ -333,6 +336,7 @@ function handleReplacementInvalid({
 }
 
 function logReplacementSuccess({
+  logger,
   replacement,
   dataset,
   correlationId,
@@ -383,11 +387,33 @@ function auditReplacementSuccess({
   })
 }
 
+function completeReplacement({
+  logger,
+  replacement,
+  dataset,
+  correlationId,
+  durationMs,
+  actorId
+}) {
+  logReplacementSuccess({
+    logger,
+    replacement,
+    dataset,
+    correlationId,
+    durationMs
+  })
+  recordDuration(METRIC_NAMES.COLLECTION_REPLACEMENT_DURATION_MS, durationMs, {
+    dataset
+  })
+  auditReplacementSuccess({ replacement, dataset, actorId, correlationId })
+}
+
 // Coordinates atomic full collection replacement (Step 22): persistence, manifest
 // activation, and in-memory publication are all owned by replaceCollection() itself;
 // this only adds safe logging/metrics/audit around its outcome.
 async function handleFullReplacement({
   request,
+  logger,
   dataset,
   metadata,
   collection,
@@ -423,6 +449,7 @@ async function handleFullReplacement({
     })
   } catch (cause) {
     handleReplacementError({
+      logger,
       cause,
       dataset,
       correlationId,
@@ -436,6 +463,7 @@ async function handleFullReplacement({
 
   if (replacement.outcome === 'invalid') {
     handleReplacementInvalid({
+      logger,
       replacement,
       dataset,
       correlationId,
@@ -444,15 +472,13 @@ async function handleFullReplacement({
     })
   }
 
-  logReplacementSuccess({ replacement, dataset, correlationId, durationMs })
-  recordDuration(METRIC_NAMES.COLLECTION_REPLACEMENT_DURATION_MS, durationMs, {
-    dataset
-  })
-  auditReplacementSuccess({
+  completeReplacement({
+    logger,
     replacement,
     dataset,
-    actorId: actor.actorId,
-    correlationId
+    correlationId,
+    durationMs,
+    actorId: actor.actorId
   })
 
   return replacement
@@ -469,6 +495,7 @@ export function createUploadValidationController({
 }) {
   async function handler(request, h) {
     const { dataset } = request.params
+    const logger = request.logger ?? fallbackLogger
     const actor = await requireWriteAccess(request, security)
 
     const file = extractSingleUploadedFile(request.payload)
@@ -486,6 +513,7 @@ export function createUploadValidationController({
 
     if (!isFullReplacement(request.query)) {
       const body = await handleValidationOnly({
+        logger,
         dataset,
         schemaVersion: metadata.schemaVersion,
         collection,
@@ -503,6 +531,7 @@ export function createUploadValidationController({
 
     const replacement = await handleFullReplacement({
       request,
+      logger,
       dataset,
       metadata,
       collection,

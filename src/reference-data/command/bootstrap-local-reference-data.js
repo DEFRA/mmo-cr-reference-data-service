@@ -17,7 +17,10 @@ import {
   loadSeedCollection as defaultLoadSeedCollection,
   SEED_PROCESSING_ORDER
 } from './seed-loader.js'
-import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
+import {
+  formatLogMessage,
+  toSafeError
+} from '#/common/helpers/logging/trace-log.js'
 
 // Fixed, committed identifiers/timestamps — never generated at bootstrap time, so
 // repeated executions (and fresh Floci resets) always produce the same logical state.
@@ -87,7 +90,7 @@ async function processSeedDataset({
     collection = loadSeedCollection(dataset)
   } catch (cause) {
     logger.error(
-      { dataset, err: cause.message },
+      { dataset, err: toSafeError(cause) },
       traceMessage('SEED-LOAD-FAILURE', { dataset })
     )
     return {

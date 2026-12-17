@@ -1,6 +1,9 @@
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { mapErrorToResponse } from '#/common/helpers/api/map-error-to-response.js'
-import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
+import {
+  formatLogMessage,
+  toSafeError
+} from '#/common/helpers/logging/trace-log.js'
 
 const logger = createLogger()
 const SERVER_ERROR_THRESHOLD = 500
@@ -31,7 +34,7 @@ export const errorResponse = {
 
         if (statusCode >= SERVER_ERROR_THRESHOLD) {
           logger.error(
-            { err: response, correlationId },
+            { err: toSafeError(response), correlationId },
             formatLogMessage({
               journey: LOG_JOURNEY,
               entity: LOG_ENTITY,

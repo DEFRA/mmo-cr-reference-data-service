@@ -21,7 +21,10 @@ import {
   REFRESH_STAGE
 } from './cache-refresh-result.js'
 import { createReadinessTracker } from './readiness-tracker.js'
-import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
+import {
+  formatLogMessage,
+  toSafeError
+} from '#/common/helpers/logging/trace-log.js'
 
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
 const NOOP_LOGGER = { warn: () => {}, error: () => {}, info: () => {} }
@@ -227,7 +230,7 @@ async function runHydration(deps) {
     manifest = await loadValidManifest(persistence)
   } catch (cause) {
     logger.warn(
-      { err: cause },
+      { err: toSafeError(cause) },
       traceMessage('runHydration', 'MANIFEST-UNAVAILABLE', {
         errorCode: cause.code
       })
