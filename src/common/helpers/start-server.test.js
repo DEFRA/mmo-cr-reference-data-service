@@ -48,7 +48,7 @@ describe('#startServer', () => {
       await expect(startServerImport.startServer()).rejects.toBe(listenError)
 
       expect(logger.error).toHaveBeenCalledWith(
-        { err: listenError },
+        { err: expect.objectContaining({ message: 'listen failed' }) },
         expect.stringContaining(
           '[SERVICE-LIFECYCLE][SERVER][startServer][FAILURE][Error][listen failed]'
         )
@@ -105,7 +105,10 @@ describe('#startServer cache-refresh auto-start', () => {
     try {
       const { startServer } = await import('./start-server.js')
       const server = await startServer()
-      const errorSpy = vi.spyOn(server.logger, 'error')
+      vi.spyOn(server.logger, 'isLevelEnabled').mockReturnValue(true)
+      const errorSpy = vi
+        .spyOn(server.logger, 'error')
+        .mockImplementation(() => {})
 
       rejectHydration(new Error('hydration failed'))
       // Let the fire-and-forget rejection's .catch() handler run.

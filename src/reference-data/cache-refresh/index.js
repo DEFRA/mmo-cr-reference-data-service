@@ -1,5 +1,6 @@
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
+import { toSafeError } from '#/common/helpers/logging/trace-log.js'
 import { persistence } from '#/reference-data/persistence/index.js'
 import { inMemoryStore } from '#/reference-data/in-memory-store/index.js'
 import { createCacheRefreshService } from './cache-refresh-service.js'
@@ -25,7 +26,7 @@ export const scheduler = createScheduler({
   task: () => cacheRefresh.refresh(),
   onError: (cause) =>
     createLogger().error(
-      { err: cause },
+      { err: toSafeError(cause) },
       'cache-refresh: scheduled refresh failed'
     )
 })

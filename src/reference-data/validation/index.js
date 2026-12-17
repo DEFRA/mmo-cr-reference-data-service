@@ -3,6 +3,7 @@ import './datasets/register.js'
 
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 import { LOG_EVENTS } from '#/common/domain/log-events.js'
 import { CALLER_KINDS } from '#/common/contracts/authentication-client.js'
 import { createTenantTokenAuthenticator } from './authentication/tenant-token-authenticator.js'
@@ -18,7 +19,6 @@ export {
   registerDatasetBusinessValidator,
   resolveDatasetBusinessValidator
 } from './dataset-validator-registry.js'
-import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 export { VALIDATION_ISSUE_CODE } from './error-codes.js'
 export { requireAuthenticatedActor } from './authentication/permission-check.js'
 

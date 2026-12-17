@@ -33,11 +33,12 @@ import {
 import { PROCESSING_STAGE } from '#/reference-data/cache-refresh/dataset-processing.js'
 import { calculateDeterministicEtag } from '#/reference-data/query/result-etag.js'
 import { requireWriteAccess } from './write-access.js'
+import { classifyReplacementFailure } from './classify-replacement-failure.js'
 import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const HTTP_STATUS_OK = 200
 const DEFAULT_CLOCK = { now: () => new Date().toISOString() }
-const logger = createLogger()
+const fallbackLogger = createLogger()
 const LOG_JOURNEY = 'REFERENCE-DATA-UPLOAD'
 const LOG_ENTITY = 'COLLECTION'
 const STARTED = 'STARTED'
@@ -179,6 +180,7 @@ function recordReplacementFailureMetrics(dataset, durationMs) {
 
 // Validates the uploaded collection without persisting anything (Step 21).
 async function handleValidationOnly({
+  logger,
   dataset,
   schemaVersion,
   collection,
@@ -253,35 +255,8 @@ async function handleValidationOnly({
   return buildValidationSuccessBody({ dataset, result, metadata })
 }
 
-// Classifies a thrown replaceCollection() error into its safe log/audit outcome.
-function classifyReplacementFailure(cause) {
-  if (cause.partialFailure) {
-    return {
-      outcome: AUDIT_OUTCOMES.PARTIAL_FAILURE,
-      event: LOG_EVENTS.COLLECTION_REPLACEMENT_PARTIAL_FAILURE,
-      level: 'error'
-    }
-  }
-
-  const isConflict =
-    cause.code === SERVICE_ERROR_CODES.COLLECTION_VERSION_EXISTS ||
-    cause.code === SERVICE_ERROR_CODES.COLLECTION_MODIFIED
-  if (isConflict) {
-    return {
-      outcome: AUDIT_OUTCOMES.CONFLICT,
-      event: LOG_EVENTS.COLLECTION_REPLACEMENT_CONFLICTED,
-      level: 'warn'
-    }
-  }
-
-  return {
-    outcome: AUDIT_OUTCOMES.FAILURE,
-    event: LOG_EVENTS.COLLECTION_REPLACEMENT_FAILED,
-    level: 'warn'
-  }
-}
-
 function handleReplacementError({
+  logger,
   cause,
   dataset,
   correlationId,
@@ -302,6 +277,7 @@ function handleReplacementError({
 }
 
 function handleReplacementInvalid({
+  logger,
   replacement,
   dataset,
   correlationId,
@@ -333,6 +309,7 @@ function handleReplacementInvalid({
 }
 
 function logReplacementSuccess({
+  logger,
   replacement,
   dataset,
   correlationId,
@@ -388,6 +365,7 @@ function auditReplacementSuccess({
 // this only adds safe logging/metrics/audit around its outcome.
 async function handleFullReplacement({
   request,
+  logger,
   dataset,
   metadata,
   collection,
@@ -423,6 +401,7 @@ async function handleFullReplacement({
     })
   } catch (cause) {
     handleReplacementError({
+      logger,
       cause,
       dataset,
       correlationId,
@@ -436,6 +415,7 @@ async function handleFullReplacement({
 
   if (replacement.outcome === 'invalid') {
     handleReplacementInvalid({
+      logger,
       replacement,
       dataset,
       correlationId,
@@ -444,7 +424,13 @@ async function handleFullReplacement({
     })
   }
 
-  logReplacementSuccess({ replacement, dataset, correlationId, durationMs })
+  logReplacementSuccess({
+    logger,
+    replacement,
+    dataset,
+    correlationId,
+    durationMs
+  })
   recordDuration(METRIC_NAMES.COLLECTION_REPLACEMENT_DURATION_MS, durationMs, {
     dataset
   })
@@ -469,6 +455,7 @@ export function createUploadValidationController({
 }) {
   async function handler(request, h) {
     const { dataset } = request.params
+    const logger = request.logger ?? fallbackLogger
     const actor = await requireWriteAccess(request, security)
 
     const file = extractSingleUploadedFile(request.payload)
@@ -486,6 +473,7 @@ export function createUploadValidationController({
 
     if (!isFullReplacement(request.query)) {
       const body = await handleValidationOnly({
+        logger,
         dataset,
         schemaVersion: metadata.schemaVersion,
         collection,
@@ -503,6 +491,7 @@ export function createUploadValidationController({
 
     const replacement = await handleFullReplacement({
       request,
+      logger,
       dataset,
       metadata,
       collection,
