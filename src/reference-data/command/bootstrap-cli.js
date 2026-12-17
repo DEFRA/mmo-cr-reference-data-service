@@ -5,15 +5,35 @@
 import process from 'node:process'
 
 import { createLogger } from '#/common/helpers/logging/logger.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 import { bootstrapLocalReferenceData } from './bootstrap-local-reference-data.js'
 
 const logger = createLogger()
+const LOG_JOURNEY = 'LOCAL-BOOTSTRAP'
+const LOG_ENTITY = 'CLI'
 
 try {
   const summary = await bootstrapLocalReferenceData()
-  logger.info(summary, 'reference-data bootstrap: summary')
+  logger.info(
+    summary,
+    formatLogMessage({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'bootstrap-cli',
+      message: 'SUMMARY',
+      data: { status: summary.status }
+    })
+  )
   process.exitCode = summary.status === 'completed' ? 0 : 1
 } catch (cause) {
-  logger.error({ err: cause.message }, 'reference-data bootstrap: failed')
+  logger.error(
+    { err: cause.message },
+    formatLogMessage({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'bootstrap-cli',
+      message: 'FAILURE'
+    })
+  )
   process.exitCode = 1
 }

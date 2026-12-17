@@ -152,7 +152,9 @@ describe('#createCollectionQueryService observability', () => {
         resultCount: 2,
         totalCount: 2
       }),
-      'query: completed'
+      expect.stringContaining(
+        '[REFERENCE-DATA-QUERY][COLLECTION][logQueryCompleted][SUCCESS]'
+      )
     )
     expect(recordCounter).toHaveBeenCalledWith(
       'reference_data_query_requests_total',
@@ -196,7 +198,9 @@ describe('#createCollectionQueryService observability', () => {
         resultCount: 1,
         totalCount: 1
       }),
-      'query: completed'
+      expect.stringContaining(
+        '[REFERENCE-DATA-QUERY][COLLECTION][logQueryCompleted][SUCCESS]'
+      )
     )
   })
 })

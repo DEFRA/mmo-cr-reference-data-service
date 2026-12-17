@@ -50,7 +50,7 @@ describe('#security authentication stage logging', () => {
         detail: undefined,
         correlationId: 'corr-1'
       },
-      'Entra token authentication stage failed: token-extraction (missing-token)'
+      '[AUTHENTICATION][ENTRA-TOKEN][onAuthenticationFailure][FAILURE][{"stage":"token-extraction","reason":"missing-token"}]'
     )
     expect(logger.info).not.toHaveBeenCalled()
   })
@@ -68,7 +68,7 @@ describe('#security authentication stage logging', () => {
         outcome: 'success',
         correlationId: 'corr-2'
       },
-      'Entra token authentication stage succeeded: token-extraction'
+      '[AUTHENTICATION][ENTRA-TOKEN][onAuthenticationSuccess][SUCCESS][{"stage":"token-extraction"}]'
     )
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({

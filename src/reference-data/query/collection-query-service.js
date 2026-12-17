@@ -13,8 +13,11 @@ import {
 import { parseCollectionQuery } from './query-request-parser.js'
 import { runCollectionQuery } from './collection-query-engine.js'
 import { calculateDeterministicEtag } from './result-etag.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const NOOP_LOGGER = { debug: () => {} }
+const LOG_JOURNEY = 'REFERENCE-DATA-QUERY'
+const LOG_ENTITY = 'COLLECTION'
 
 // Safe query-completion summary: dataset, view, whether the request was filtered,
 // and counts only — never the free-text search string, exact coordinates, or
@@ -33,7 +36,13 @@ function logQueryCompleted(
       totalCount,
       durationMs
     },
-    'query: completed'
+    formatLogMessage({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'logQueryCompleted',
+      message: 'SUCCESS',
+      data: { dataset, view, resultCount, totalCount, durationMs }
+    })
   )
   recordCounter(METRIC_NAMES.QUERY_REQUESTS_TOTAL, 1, { dataset, view })
   recordDuration(METRIC_NAMES.QUERY_DURATION_MS, durationMs, { dataset, view })

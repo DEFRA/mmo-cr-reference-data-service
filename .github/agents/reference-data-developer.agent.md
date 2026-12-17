@@ -2,7 +2,7 @@
 description: 'Expert Node.js backend developer for the DEFRA/MMO Catch Recording Reference Data Service. Researches and implements an already-approved plan end-to-end: Hapi routes and controllers, Joi validation schemas, canonical data normalisation, in-memory store query engine, S3 persistence, FLOCI integration tests and Vitest tests. Owns the Research and Implement/Test stages of the working framework; it does not plan work or run a plan-approval gate itself.'
 name: 'Reference Data Developer'
 tools: [vscode, execute, read, agent, edit, search, web, todo]
-model: 'Claude Sonnet 5 (copilot)'
+model: 'Claude Sonnet 5.5 (copilot)'
 argument-hint: 'Describe the reference data feature, query endpoint, fix or refactor you want.'
 agents: ['Reference Data Planner', 'Explore']
 ---

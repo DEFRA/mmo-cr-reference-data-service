@@ -7,6 +7,10 @@
 
 import { requireAuthenticatedActor } from '#/reference-data/validation/index.js'
 import { PERMISSIONS } from '#/common/contracts/authentication-client.js'
+import { traceHandler } from './trace-handler.js'
+
+const LOG_JOURNEY = 'AUTHORIZATION'
+const LOG_ENTITY = 'READ-ACCESS'
 
 /**
  * @typedef {Object} SecurityDependencies
@@ -27,18 +31,29 @@ export async function requireReadAccess(
   request,
   { tokenAuthenticator, roleAuthorizationService }
 ) {
-  const correlationId = request.app.correlationId
-  const outcome = await tokenAuthenticator.authenticate({
-    authorizationHeader: request.headers.authorization,
-    correlationId
-  })
-  const actor = requireAuthenticatedActor(outcome)
-  await roleAuthorizationService.authorizeRole({
-    actorId: actor.actorId,
-    actorKind: actor.kind,
-    tokenRoles: actor.tokenRoles,
-    requiredCapability: PERMISSIONS.REFERENCE_DATA_READ,
-    correlationId
-  })
-  return actor
+  return traceHandler(
+    {
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'requireReadAccess',
+      request,
+      failureMessage: 'DENIED'
+    },
+    async () => {
+      const correlationId = request.app.correlationId
+      const outcome = await tokenAuthenticator.authenticate({
+        authorizationHeader: request.headers.authorization,
+        correlationId
+      })
+      const actor = requireAuthenticatedActor(outcome)
+      await roleAuthorizationService.authorizeRole({
+        actorId: actor.actorId,
+        actorKind: actor.kind,
+        tokenRoles: actor.tokenRoles,
+        requiredCapability: PERMISSIONS.REFERENCE_DATA_READ,
+        correlationId
+      })
+      return actor
+    }
+  )
 }

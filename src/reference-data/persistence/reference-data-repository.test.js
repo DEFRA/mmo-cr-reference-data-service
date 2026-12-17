@@ -1035,7 +1035,9 @@ describe('#observability', () => {
         operation: 'readCollection',
         dataset: DATASETS.VESSELS
       }),
-      'persistence: operation completed'
+      expect.stringContaining(
+        '[PERSISTENCE][REFERENCE-DATA-S3][withPersistenceInstrumentation][SUCCESS]'
+      )
     )
     expect(recordDuration).toHaveBeenCalledWith(
       'reference_data_persistence_operation_duration_ms',
@@ -1066,7 +1068,9 @@ describe('#observability', () => {
         dataset: DATASETS.VESSELS,
         errorCode: 'forbidden'
       }),
-      'persistence: operation failed'
+      expect.stringContaining(
+        '[PERSISTENCE][REFERENCE-DATA-S3][withPersistenceInstrumentation][FAILURE]'
+      )
     )
     expect(recordCounter).toHaveBeenCalledWith(
       'reference_data_persistence_failures_total',

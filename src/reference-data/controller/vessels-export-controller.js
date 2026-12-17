@@ -16,6 +16,10 @@ import {
   formatVesselCsvRow
 } from '#/reference-data/query/vessels-csv.js'
 import { requireExportAccess } from './export-access.js'
+import { traceHandler } from './trace-handler.js'
+
+const LOG_JOURNEY = 'REFERENCE-DATA-QUERY'
+const LOG_ENTITY = 'VESSELS-EXPORT'
 
 const HTTP_STATUS_OK = 200
 const CSV_FORMAT = 'csv'
@@ -105,38 +109,48 @@ export function createVesselsExportController({
   clock = DEFAULT_CLOCK
 }) {
   async function exportHandler(request, h) {
-    // Authorisation first: a caller without `reference-data.export` learns nothing
-    // about the request, not even whether the parameters were valid.
-    const actor = await requireExportAccess(request, security)
+    return traceHandler(
+      {
+        journey: LOG_JOURNEY,
+        entity: LOG_ENTITY,
+        fn: 'exportHandler',
+        request
+      },
+      async () => {
+        // Authorisation first: a caller without `reference-data.export` learns nothing
+        // about the request, not even whether the parameters were valid.
+        const actor = await requireExportAccess(request, security)
 
-    if (request.query.format !== CSV_FORMAT) {
-      raiseInvalidFormat()
-    }
+        if (request.query.format !== CSV_FORMAT) {
+          raiseInvalidFormat()
+        }
 
-    const filterQuery = stripNonQueryParameters(request.query)
-    const { records } = query.queryAllMatches(config, filterQuery)
+        const filterQuery = stripNonQueryParameters(request.query)
+        const { records } = query.queryAllMatches(config, filterQuery)
 
-    const stream = Readable.from(
-      generateCsv({
-        dataset: config.dataset,
-        clock,
-        records,
-        actorId: actor.actorId,
-        correlationId: request.app.correlationId,
-        summary: summariseFilters(filterQuery)
-      }),
-      { objectMode: false }
+        const stream = Readable.from(
+          generateCsv({
+            dataset: config.dataset,
+            clock,
+            records,
+            actorId: actor.actorId,
+            correlationId: request.app.correlationId,
+            summary: summariseFilters(filterQuery)
+          }),
+          { objectMode: false }
+        )
+
+        return h
+          .response(stream)
+          .code(HTTP_STATUS_OK)
+          .header('Content-Type', CSV_CONTENT_TYPE)
+          .header(
+            'Content-Disposition',
+            `attachment; filename="${buildFilename(clock)}"`
+          )
+          .header('Cache-Control', CACHE_CONTROL.NO_STORE)
+      }
     )
-
-    return h
-      .response(stream)
-      .code(HTTP_STATUS_OK)
-      .header('Content-Type', CSV_CONTENT_TYPE)
-      .header(
-        'Content-Disposition',
-        `attachment; filename="${buildFilename(clock)}"`
-      )
-      .header('Cache-Control', CACHE_CONTROL.NO_STORE)
   }
 
   return { exportHandler }

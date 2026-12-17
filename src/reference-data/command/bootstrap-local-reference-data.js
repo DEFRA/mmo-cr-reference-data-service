@@ -17,6 +17,7 @@ import {
   loadSeedCollection as defaultLoadSeedCollection,
   SEED_PROCESSING_ORDER
 } from './seed-loader.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 // Fixed, committed identifiers/timestamps — never generated at bootstrap time, so
 // repeated executions (and fresh Floci resets) always produce the same logical state.
@@ -25,6 +26,18 @@ export const SEED_SCHEMA_VERSION = '1.0'
 export const SEED_TIMESTAMP = '2026-01-01T00:00:00Z'
 
 const FIXED_CLOCK = Object.freeze({ now: () => SEED_TIMESTAMP })
+const LOG_JOURNEY = 'LOCAL-BOOTSTRAP'
+const LOG_ENTITY = 'SEED-DATASET'
+const FN_PROCESS = 'processSeedDataset'
+
+const traceMessage = (message, data) =>
+  formatLogMessage({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: FN_PROCESS,
+    message,
+    data
+  })
 
 // Local-only safeguard: every check reuses existing central configuration — no new
 // environment variable, no reliance on a caller-supplied flag or the bucket name alone.
@@ -75,7 +88,7 @@ async function processSeedDataset({
   } catch (cause) {
     logger.error(
       { dataset, err: cause.message },
-      'reference-data bootstrap: seed file could not be loaded'
+      traceMessage('SEED-LOAD-FAILURE', { dataset })
     )
     return {
       ok: false,
@@ -97,7 +110,7 @@ async function processSeedDataset({
   if (result.outcome === 'invalid') {
     logger.error(
       { dataset, stage: result.stage, errorCount: result.errors.length },
-      'reference-data bootstrap: seed collection failed validation'
+      traceMessage('VALIDATION-FAILURE', { dataset, stage: result.stage })
     )
     return {
       ok: false,
@@ -118,7 +131,7 @@ async function processSeedDataset({
       warningCount: result.warnings.length,
       durationMs: Date.now() - startedAt
     },
-    'reference-data bootstrap: dataset processed'
+    traceMessage('SUCCESS', { dataset, outcome: category })
   )
 
   return { ok: true, category, manifestVersion: result.manifest.version }

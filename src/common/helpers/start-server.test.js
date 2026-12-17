@@ -36,6 +36,24 @@ describe('#startServer', () => {
         'Server failed to start'
       )
     })
+
+    test('Should log the failure and rethrow the same error when listening fails', async () => {
+      const listenError = new Error('listen failed')
+      const logger = { error: vi.fn(), info: vi.fn() }
+      createServerSpy.mockResolvedValue({
+        start: vi.fn().mockRejectedValue(listenError),
+        logger
+      })
+
+      await expect(startServerImport.startServer()).rejects.toBe(listenError)
+
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: listenError },
+        expect.stringContaining(
+          '[SERVICE-LIFECYCLE][SERVER][startServer][FAILURE][Error][listen failed]'
+        )
+      )
+    })
   })
 })
 
@@ -95,8 +113,10 @@ describe('#startServer cache-refresh auto-start', () => {
       await server.stop()
 
       expect(errorSpy).toHaveBeenCalledWith(
-        expect.any(Error),
-        'cache-refresh: startup hydration failed'
+        { err: expect.any(Error) },
+        expect.stringContaining(
+          '[SERVICE-LIFECYCLE][CACHE-REFRESH][startServer][STARTUP-HYDRATION-FAILURE]'
+        )
       )
     } finally {
       config.set('referenceData.autoStartCacheRefresh', false)

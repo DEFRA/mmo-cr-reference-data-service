@@ -5,6 +5,10 @@
 import { CACHE_CONTROL } from '#/common/helpers/api/cache-control.js'
 import { matchesIfNoneMatch } from '#/common/helpers/api/conditional-request.js'
 import { requireReadAccess } from './read-access.js'
+import { traceHandler } from './trace-handler.js'
+
+const LOG_JOURNEY = 'REFERENCE-DATA-QUERY'
+const LOG_ENTITY = 'COLLECTION-ROUTE'
 
 const HTTP_STATUS_OK = 200
 const HTTP_STATUS_NOT_MODIFIED = 304
@@ -58,32 +62,47 @@ export function createCollectionRouteController({
   postProcessItemBody = (body) => body
 }) {
   async function collectionHandler(request, h) {
-    await requireReadAccess(request, security)
-    const result = query.queryCollection(
-      config,
-      request.query,
-      getProjectionContext(request)
-    )
-    const body = postProcessCollectionBody(
-      buildCollectionBody(config, result),
-      result
-    )
-    return conditionalResponse(h, result.etag, body).ifNoneMatch(
-      request.headers['if-none-match']
+    return traceHandler(
+      {
+        journey: LOG_JOURNEY,
+        entity: LOG_ENTITY,
+        fn: 'collectionHandler',
+        request
+      },
+      async () => {
+        await requireReadAccess(request, security)
+        const result = query.queryCollection(
+          config,
+          request.query,
+          getProjectionContext(request)
+        )
+        const body = postProcessCollectionBody(
+          buildCollectionBody(config, result),
+          result
+        )
+        return conditionalResponse(h, result.etag, body).ifNoneMatch(
+          request.headers['if-none-match']
+        )
+      }
     )
   }
 
   async function itemHandler(request, h) {
-    await requireReadAccess(request, security)
-    const result = query.getItemById(
-      config,
-      request.params.id,
-      request.query,
-      getProjectionContext(request)
-    )
-    const body = postProcessItemBody(result.item, result)
-    return conditionalResponse(h, result.etag, body).ifNoneMatch(
-      request.headers['if-none-match']
+    return traceHandler(
+      { journey: LOG_JOURNEY, entity: LOG_ENTITY, fn: 'itemHandler', request },
+      async () => {
+        await requireReadAccess(request, security)
+        const result = query.getItemById(
+          config,
+          request.params.id,
+          request.query,
+          getProjectionContext(request)
+        )
+        const body = postProcessItemBody(result.item, result)
+        return conditionalResponse(h, result.etag, body).ifNoneMatch(
+          request.headers['if-none-match']
+        )
+      }
     )
   }
 

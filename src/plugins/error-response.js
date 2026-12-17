@@ -1,8 +1,11 @@
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { mapErrorToResponse } from '#/common/helpers/api/map-error-to-response.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const logger = createLogger()
 const SERVER_ERROR_THRESHOLD = 500
+const LOG_JOURNEY = 'API-ERROR-HANDLING'
+const LOG_ENTITY = 'RESPONSE'
 
 /**
  * Converts every error reaching the API boundary into the standard error
@@ -27,11 +30,26 @@ export const errorResponse = {
         })
 
         if (statusCode >= SERVER_ERROR_THRESHOLD) {
-          logger.error({ err: response, correlationId }, 'Unhandled API error')
+          logger.error(
+            { err: response, correlationId },
+            formatLogMessage({
+              journey: LOG_JOURNEY,
+              entity: LOG_ENTITY,
+              fn: 'onPreResponse',
+              message: 'FAILURE',
+              data: { statusCode }
+            })
+          )
         } else {
           logger.warn(
             { code: envelope.error.code, correlationId },
-            'API request failed'
+            formatLogMessage({
+              journey: LOG_JOURNEY,
+              entity: LOG_ENTITY,
+              fn: 'onPreResponse',
+              message: 'REJECTED',
+              data: { statusCode, code: envelope.error.code }
+            })
           )
         }
 
