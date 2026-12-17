@@ -54,3 +54,6 @@ codes, error codes and durations.
 ### Compliance & Governance
 
 - Aligned with the security instructions (no PII, tokens or secrets in logs). None — fully compliant.
+
+See [ADR 0005](./0005-cdp-safe-log-messages.md) for how messages are kept safe from CDP log obfuscation and how
+personal data is redacted from errors.
