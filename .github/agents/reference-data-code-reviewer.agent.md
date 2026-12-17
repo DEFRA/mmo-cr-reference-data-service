@@ -2,7 +2,7 @@
 description: 'Systematic Node.js backend code reviewer for the DEFRA/MMO Catch Recording Reference Data Service. Optional and on-request only: invoked when the user explicitly asks for a review or answers Yes to the end-of-work review offer — never as a default step in the working loop. Use to review Hapi.js/Joi/S3/in-memory store pull requests and changes against DEFRA software development standards, GDS guidance, API contract stability, architecture boundary rules and testing instructions. Read-only: it flags findings by severity and does not edit code.'
 name: 'Reference Data Code Reviewer'
 tools: [read, search, web, todo, agent]
-model: 'GPT-5.6 Terra (copilot)'
+model: gemini-4-neon
 argument-hint: 'Point me at a PR, branch, commit range or set of files to review.'
 agents: ['Explore']
 ---
