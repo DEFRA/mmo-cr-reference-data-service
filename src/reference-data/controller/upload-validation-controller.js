@@ -33,6 +33,7 @@ import {
 import { PROCESSING_STAGE } from '#/reference-data/cache-refresh/dataset-processing.js'
 import { calculateDeterministicEtag } from '#/reference-data/query/result-etag.js'
 import { requireWriteAccess } from './write-access.js'
+import { classifyReplacementFailure } from './classify-replacement-failure.js'
 import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const HTTP_STATUS_OK = 200
@@ -254,34 +255,6 @@ async function handleValidationOnly({
   return buildValidationSuccessBody({ dataset, result, metadata })
 }
 
-// Classifies a thrown replaceCollection() error into its safe log/audit outcome.
-function classifyReplacementFailure(cause) {
-  if (cause.partialFailure) {
-    return {
-      outcome: AUDIT_OUTCOMES.PARTIAL_FAILURE,
-      event: LOG_EVENTS.COLLECTION_REPLACEMENT_PARTIAL_FAILURE,
-      level: 'error'
-    }
-  }
-
-  const isConflict =
-    cause.code === SERVICE_ERROR_CODES.COLLECTION_VERSION_EXISTS ||
-    cause.code === SERVICE_ERROR_CODES.COLLECTION_MODIFIED
-  if (isConflict) {
-    return {
-      outcome: AUDIT_OUTCOMES.CONFLICT,
-      event: LOG_EVENTS.COLLECTION_REPLACEMENT_CONFLICTED,
-      level: 'warn'
-    }
-  }
-
-  return {
-    outcome: AUDIT_OUTCOMES.FAILURE,
-    event: LOG_EVENTS.COLLECTION_REPLACEMENT_FAILED,
-    level: 'warn'
-  }
-}
-
 function handleReplacementError({
   logger,
   cause,
@@ -387,27 +360,6 @@ function auditReplacementSuccess({
   })
 }
 
-function completeReplacement({
-  logger,
-  replacement,
-  dataset,
-  correlationId,
-  durationMs,
-  actorId
-}) {
-  logReplacementSuccess({
-    logger,
-    replacement,
-    dataset,
-    correlationId,
-    durationMs
-  })
-  recordDuration(METRIC_NAMES.COLLECTION_REPLACEMENT_DURATION_MS, durationMs, {
-    dataset
-  })
-  auditReplacementSuccess({ replacement, dataset, actorId, correlationId })
-}
-
 // Coordinates atomic full collection replacement (Step 22): persistence, manifest
 // activation, and in-memory publication are all owned by replaceCollection() itself;
 // this only adds safe logging/metrics/audit around its outcome.
@@ -472,13 +424,21 @@ async function handleFullReplacement({
     })
   }
 
-  completeReplacement({
+  logReplacementSuccess({
     logger,
     replacement,
     dataset,
     correlationId,
-    durationMs,
-    actorId: actor.actorId
+    durationMs
+  })
+  recordDuration(METRIC_NAMES.COLLECTION_REPLACEMENT_DURATION_MS, durationMs, {
+    dataset
+  })
+  auditReplacementSuccess({
+    replacement,
+    dataset,
+    actorId: actor.actorId,
+    correlationId
   })
 
   return replacement
