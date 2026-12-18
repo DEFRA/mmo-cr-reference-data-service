@@ -50,7 +50,7 @@ export const config = convict({
   },
   staffAuthBypassEnabled: {
     doc: 'TEMPORARY, HIGH RISK. When true AND ENVIRONMENT is local or dev, the staff-only routes (dataset upload and vessels CSV export) skip Entra authentication and all role/capability checks for Admin UI integration testing. Never active in any other environment, including prod. External-user routes are unaffected.',
-    format: 'strict-boolean',
+    format: convictValidateStrictBoolean.name,
     default: false,
     env: 'STAFF_AUTH_BYPASS_ENABLED'
   },
