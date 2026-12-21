@@ -6,6 +6,7 @@ import { createLogger } from '#/common/helpers/logging/logger.js'
 import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 import { LOG_EVENTS } from '#/common/domain/log-events.js'
 import { CALLER_KINDS } from '#/common/contracts/authentication-client.js'
+import { isStaffAuthBypassActive } from './authentication/staff-auth-bypass.js'
 import { createTenantTokenAuthenticator } from './authentication/tenant-token-authenticator.js'
 import { createEntraMetadataResolver } from './authentication/entra-metadata-resolver.js'
 import { createEntraTokenAuthenticator } from './authentication/entra-token-authenticator.js'
@@ -111,6 +112,7 @@ function buildTenant(kind, configKey) {
           ? config.get(`${configKey}.rolesClaim`)
           : null,
       metadataResolver,
+      isUnverifiedBypassActive: isStaffAuthBypassActive,
       onSuccess: onAuthenticationSuccess,
       onFailure: onAuthenticationFailure
     })
