@@ -6,10 +6,11 @@
 //
 // Not wired into the production composition root in this step; the mock
 // authentication client remains the live `authenticationClient`.
-import { jwtVerify, errors as joseErrors } from 'jose'
+import { decodeJwt, jwtVerify, errors as joseErrors } from 'jose'
 
 import { createAuthenticationClientContract } from '#/common/contracts/authentication-client.js'
 import { SERVICE_ERROR_CODES } from '#/common/domain/errors.js'
+import { STAFF_AUTH_BYPASS_FALLBACK_ACTOR_ID } from './staff-auth-bypass.js'
 
 const BEARER_PREFIX = 'Bearer '
 
@@ -21,7 +22,8 @@ export const AUTH_STAGES = Object.freeze({
   METADATA_RESOLUTION: 'metadata-resolution',
   TOKEN_VERIFICATION: 'token-verification',
   IDENTIFIER_CLAIM: 'identifier-claim',
-  ROLES_CLAIM: 'roles-claim'
+  ROLES_CLAIM: 'roles-claim',
+  UNVERIFIED_STAFF_BYPASS: 'unverified-staff-bypass'
 })
 const SAFE_FAILURE_MESSAGE = 'The supplied token is invalid or expired.'
 
@@ -147,6 +149,10 @@ function readTokenRoles({ claimValue, onSuccess, onFailure, correlationId }) {
  *   read from the token.
  * @param {{getKeyResolver: Function}} options.metadataResolver see
  *   `createEntraMetadataResolver`
+ * @param {() => boolean} [options.isUnverifiedBypassActive] TEMPORARY. Only honoured
+ *   when `rolesClaim` is set (staff tenant). When it returns true, the token is
+ *   decoded but NOT verified (no signature, `exp`, `iss`, `aud` or metadata checks)
+ *   and its roles are used as-is. Must never be true in production.
  * @param {Function} [options.onFailure] optional `({ stage, reason, detail?,
  *   correlationId }) => void` hook for structured, safe-category logging of a
  *   failed authentication stage by the caller
@@ -160,6 +166,7 @@ export function createEntraTokenAuthenticator({
   identifierClaim,
   rolesClaim = null,
   metadataResolver,
+  isUnverifiedBypassActive = () => false,
   onFailure = () => {},
   onSuccess = () => {}
 } = {}) {
@@ -170,6 +177,7 @@ export function createEntraTokenAuthenticator({
     identifierClaim,
     rolesClaim,
     metadataResolver,
+    isUnverifiedBypassActive,
     onFailure,
     onSuccess
   }
@@ -217,6 +225,44 @@ async function verifyToken(settings, token, correlationId) {
   return verifyResult.payload
 }
 
+// TEMPORARY staff-only integration mode: decodes the token without trusting or
+// verifying it. The roles claim is mandatory; nothing else in the token is checked.
+// The result is forgeable by design and is only reachable when the bypass is active.
+function authenticateUnverifiedStaffToken(settings, token, correlationId) {
+  const { identifierClaim, rolesClaim, onFailure, onSuccess } = settings
+  const stage = AUTH_STAGES.UNVERIFIED_STAFF_BYPASS
+
+  let payload
+  try {
+    payload = decodeJwt(token)
+  } catch {
+    onFailure({ stage, reason: 'malformed', correlationId })
+    return toFailure(correlationId)
+  }
+
+  const { roles, reason } = extractTokenRoles(payload[rolesClaim])
+  if (reason || roles.length === 0) {
+    onFailure({
+      stage: AUTH_STAGES.ROLES_CLAIM,
+      reason: reason ?? 'empty-roles',
+      correlationId
+    })
+    return toFailure(correlationId)
+  }
+  onSuccess({ stage, roleCount: roles.length, correlationId })
+
+  const identifier = payload[identifierClaim]
+  const actorId =
+    typeof identifier === 'string' && identifier.length > 0
+      ? identifier
+      : STAFF_AUTH_BYPASS_FALLBACK_ACTOR_ID
+  return {
+    authenticated: true,
+    actor: { actorId, permissions: [], tokenRoles: roles },
+    correlationId
+  }
+}
+
 async function authenticateToken(
   settings,
   { authorizationHeader, correlationId } = {}
@@ -233,6 +279,10 @@ async function authenticateToken(
     return toFailure(correlationId)
   }
   onSuccess({ stage: AUTH_STAGES.TOKEN_EXTRACTION, correlationId })
+
+  if (rolesClaim && settings.isUnverifiedBypassActive()) {
+    return authenticateUnverifiedStaffToken(settings, token, correlationId)
+  }
 
   const payload = await verifyToken(settings, token, correlationId)
   if (!payload) {

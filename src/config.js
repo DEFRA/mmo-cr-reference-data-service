@@ -49,7 +49,7 @@ export const config = convict({
     default: 'mmo-cr-reference-data-service'
   },
   staffAuthBypassEnabled: {
-    doc: 'TEMPORARY, HIGH RISK. When true AND ENVIRONMENT is local or dev, the staff-only routes (dataset upload and vessels CSV export) skip Entra authentication and all role/capability checks for Admin UI integration testing. Never active in any other environment, including prod. External-user routes are unaffected.',
+    doc: 'TEMPORARY, HIGH RISK. When true AND ENVIRONMENT is local or dev, tokens carrying the configured staff issuer are decoded but NOT verified (no signature, exp, iss, aud or Entra metadata checks) and their roles claim is passed to the normal staff role authorisation. Forgeable by design; for Admin UI integration testing only. Never active in any other environment, including prod. Tokens with the external-user issuer are always fully verified.',
     format: convictValidateStrictBoolean.name,
     default: false,
     env: 'STAFF_AUTH_BYPASS_ENABLED'

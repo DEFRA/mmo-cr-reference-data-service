@@ -8,10 +8,6 @@
 import { requireAuthenticatedActor } from '#/reference-data/validation/index.js'
 import { PERMISSIONS } from '#/common/contracts/authentication-client.js'
 import { traceHandler } from './trace-handler.js'
-import {
-  createStaffAuthBypassActor,
-  isStaffAuthBypassActive
-} from './staff-auth-bypass.js'
 
 const LOG_JOURNEY = 'AUTHORIZATION'
 const LOG_ENTITY = 'WRITE-ACCESS'
@@ -38,10 +34,6 @@ export async function requireWriteAccess(
       failureMessage: 'DENIED'
     },
     async () => {
-      // Temporary staff-only integration bypass (see staff-auth-bypass.js).
-      if (isStaffAuthBypassActive()) {
-        return createStaffAuthBypassActor(request, LOG_ENTITY)
-      }
       const correlationId = request.app.correlationId
       const outcome = await tokenAuthenticator.authenticate({
         authorizationHeader: request.headers.authorization,
